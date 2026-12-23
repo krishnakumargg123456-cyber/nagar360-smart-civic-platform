@@ -1,0 +1,6 @@
+{
+  "name": "NAGAR360 – Intelligent Spatial Infrastructure for Smarter Cities",
+  "description": "A unified GIS-based Smart City management platform for Patna, Bihar connecting civic complaints, waste operations, mobility infrastructure, projects, field teams, and real-time analytics across Admin, Citizen, and Field Team dashboards.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
