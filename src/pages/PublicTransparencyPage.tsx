@@ -40,6 +40,8 @@ export function PublicTransparencyPage({
   const [data, setData] = useState<PublicTransparencyPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [wardSearch, setWardSearch] = useState('');
+  const [zoneFilter, setZoneFilter] = useState('All Circles');
 
   useEffect(() => {
     let active = true;
@@ -201,19 +203,22 @@ export function PublicTransparencyPage({
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             <div className="rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-sm xl:col-span-5 dark:border-slate-800 dark:bg-[#0D213B]">
               <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
-                Ward-Wise Issue Status
+                Top Active Wards — Issue Status
               </h2>
               <p className="mb-4 text-[11px] text-slate-500">
-                Resolved vs pending civic reports by Patna ward
+                Resolved vs pending reports across top 10 Patna wards ({data.wardStats.length} total wards)
               </p>
-              <div className="h-[260px]">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="h-[260px] min-w-0">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={260}>
                   <BarChart
-                    data={data.wardStats.map((w) => ({
-                      ward: `W${w.wardNumber}`,
-                      Resolved: w.resolved,
-                      Pending: w.pending,
-                    }))}
+                    data={[...data.wardStats]
+                      .sort((a, b) => b.total - a.total || b.wasteEfficiency - a.wasteEfficiency)
+                      .slice(0, 10)
+                      .map((w) => ({
+                        ward: `W${w.wardNumber}`,
+                        Resolved: w.resolved,
+                        Pending: w.pending,
+                      }))}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                     <XAxis dataKey="ward" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -226,15 +231,39 @@ export function PublicTransparencyPage({
               </div>
             </div>
 
-            <div className="overflow-x-auto rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-sm xl:col-span-7 dark:border-slate-800 dark:bg-[#0D213B]">
-              <h2 className="mb-3 font-display text-sm font-bold text-[#071B35] dark:text-white">
-                Ward-Wise Service Summary
-              </h2>
+            <div className="rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-sm xl:col-span-7 dark:border-slate-800 dark:bg-[#0D213B]">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
+                  All {data.wardStats.length} Patna Wards — Service Summary
+                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={wardSearch}
+                    onChange={(e) => setWardSearch(e.target.value)}
+                    placeholder="Search ward..."
+                    aria-label="Search Patna wards"
+                    className="w-36 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs focus:border-[#159447] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  />
+                  <select
+                    value={zoneFilter}
+                    onChange={(e) => setZoneFilter(e.target.value)}
+                    aria-label="Filter by PMC circle"
+                    className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-2 py-1 text-xs font-medium dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    <option value="All Circles">All Circles</option>
+                    {Array.from(new Set(data.wardStats.map((w) => w.zone))).map((z) => (
+                      <option key={z} value={z}>{z}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="max-h-[300px] overflow-auto">
               <table className="w-full min-w-[540px] text-left text-xs">
-                <thead>
+                <thead className="sticky top-0 bg-white dark:bg-[#0D213B]">
                   <tr className="border-b border-slate-100 text-[11px] text-slate-500 dark:border-slate-800">
                     <th className="py-2 font-semibold">Ward</th>
-                    <th className="py-2 font-semibold">Zone</th>
+                    <th className="py-2 font-semibold">Circle</th>
                     <th className="py-2 text-right font-semibold">Total</th>
                     <th className="py-2 text-right font-semibold">Resolved</th>
                     <th className="py-2 text-right font-semibold">Pending</th>
@@ -242,7 +271,18 @@ export function PublicTransparencyPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.wardStats.map((w) => (
+                  {data.wardStats
+                    .filter((w) => {
+                      if (zoneFilter !== 'All Circles' && w.zone !== zoneFilter) return false;
+                      const q = wardSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        `ward ${w.wardNumber}`.includes(q) ||
+                        w.name.toLowerCase().includes(q) ||
+                        w.zone.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((w) => (
                     <tr key={w.wardNumber}>
                       <td className="py-2.5 font-semibold text-[#071B35] dark:text-white">
                         Ward {w.wardNumber} · {w.name}
@@ -262,6 +302,7 @@ export function PublicTransparencyPage({
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </div>
 

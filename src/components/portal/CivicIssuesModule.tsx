@@ -17,6 +17,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { api } from '../../lib/api';
 import { DEPARTMENTS, NAGAR_ASSETS, PATNA_LOCATIONS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type {
   AuthUser,
   Complaint,
@@ -963,13 +964,13 @@ export function CivicIssuesModule({
                     onChange={(e) => {
                       const nextW = Number(e.target.value);
                       setWardNumber(nextW);
-                      const found = PATNA_LOCATIONS.find((l) => l.label.startsWith(`Ward ${nextW} `));
+                      const found = PATNA_WARD_OPTIONS.find((w) => w.number === nextW);
                       if (found) setCoords({ lat: found.lat, lng: found.lng });
                     }}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((w) => (
-                      <option key={w} value={w}>Ward {w}</option>
+                    {PATNA_WARD_OPTIONS.map((w) => (
+                      <option key={w.number} value={w.number}>{w.label}</option>
                     ))}
                   </select>
                 </div>

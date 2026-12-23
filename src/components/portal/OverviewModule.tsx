@@ -294,7 +294,7 @@ export function OverviewModule({
         <div className="relative z-10 flex flex-col gap-5 p-6 lg:flex-row lg:items-center lg:justify-between">
           <div className="max-w-2xl">
             <p className="text-xs font-medium text-[#4ADE80]">
-              Patna Municipal Command Center · {wards.length} Pilot Wards · Live Records
+              Patna Municipal Command Center · {wards.length} PMC Wards · Live Records
             </p>
             <h1 className="mt-1.5 font-display text-2xl font-bold tracking-tight text-white [text-wrap:balance] sm:text-3xl">
               Welcome back, {adminName}

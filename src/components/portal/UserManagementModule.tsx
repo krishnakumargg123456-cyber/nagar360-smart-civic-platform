@@ -15,6 +15,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { DEPARTMENTS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type { Department, ManagedUser, UserRole } from '../../types';
 import { KpiCard } from '../KpiCard';
 
@@ -24,7 +25,7 @@ interface UserManagementModuleProps {
   onRefresh: () => Promise<void>;
 }
 
-const ALL_WARDS = Array.from({ length: 18 }, (_, i) => `Ward ${i + 1}`);
+const ALL_WARDS = PATNA_WARD_OPTIONS;
 
 export function UserManagementModule({
   users,
@@ -462,7 +463,7 @@ export function UserManagementModule({
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900"
                   >
                     {ALL_WARDS.map((w) => (
-                      <option key={w}>{w}</option>
+                      <option key={w.value} value={w.value}>{w.label}</option>
                     ))}
                   </select>
                 </div>

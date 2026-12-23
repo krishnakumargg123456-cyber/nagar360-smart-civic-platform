@@ -1,15 +1,10 @@
 import { Eye, EyeOff, KeyRound, Mail, MapPin, Phone, Save, Shield, User } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, setAuthToken } from '../../lib/api';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type { AuthUser } from '../../types';
 
-const CITIZEN_WARD_OPTIONS = [
-  'Ward 1',
-  'Ward 9',
-  'Ward 12',
-  'Ward 14',
-  'Ward 18',
-];
+const CITIZEN_WARD_OPTIONS = PATNA_WARD_OPTIONS;
 
 interface ProfileModuleProps {
   user: AuthUser;
@@ -210,8 +205,8 @@ export function ProfileModule({ user, onUserUpdated }: ProfileModuleProps) {
                 className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-sm focus:border-[#159447] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
               >
                 {CITIZEN_WARD_OPTIONS.map((w) => (
-                  <option key={w} value={w}>
-                    {w}
+                  <option key={w.value} value={w.value}>
+                    {w.label}
                   </option>
                 ))}
               </select>

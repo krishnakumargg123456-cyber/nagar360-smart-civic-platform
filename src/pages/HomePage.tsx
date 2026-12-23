@@ -14,7 +14,6 @@ import {
   Loader2,
   MapPin,
   Menu,
-  Play,
   Route,
   Search,
   Settings,
@@ -83,7 +82,6 @@ export function HomePage({
 }: HomePageProps) {
   const [openDropdown, setOpenDropdown] = useState<'platform' | 'modules' | 'city' | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [showDemoModal, setShowDemoModal] = useState(false);
   const [infoModal, setInfoModal] = useState<'about' | 'privacy' | 'terms' | 'contact' | null>(null);
   const [previewSearch, setPreviewSearch] = useState('');
   const [contactSent, setContactSent] = useState(false);
@@ -110,7 +108,6 @@ export function HomePage({
       if (e.key === 'Escape') {
         setOpenDropdown(null);
         setMobileMenuOpen(false);
-        setShowDemoModal(false);
         if (infoModal) closeInfoModal();
       }
     };
@@ -132,13 +129,13 @@ export function HomePage({
   }, []);
 
   useEffect(() => {
-    if (!showDemoModal && !infoModal) return;
+    if (!infoModal) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [showDemoModal, infoModal]);
+  }, [infoModal]);
 
   const activeLocation =
     PATNA_LOCATIONS.find((l) => l.name === selectedCity) || PATNA_LOCATIONS[0];
@@ -520,17 +517,6 @@ export function HomePage({
               >
                 Explore Dashboard
                 <ArrowRight className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowDemoModal(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-white/70 bg-[#071B35]/55 px-7 py-3.5 text-sm font-semibold text-white backdrop-blur-sm transition-all hover:bg-[#071B35]/80 whitespace-nowrap"
-              >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white text-[#071B35]">
-                  <Play className="ml-0.5 h-2.5 w-2.5 fill-current" />
-                </span>
-                Watch Demo
               </button>
             </div>
           </div>
@@ -1028,95 +1014,6 @@ export function HomePage({
           </div>
         </div>
       </footer>
-
-      {/* Watch Demo Modal */}
-      {showDemoModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="demo-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowDemoModal(false);
-          }}
-          className="animate-nagar-backdrop fixed inset-0 z-[100] flex items-center justify-center bg-[#071B35]/70 p-4 backdrop-blur-sm"
-        >
-          <div className="animate-nagar-modal w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-              <div>
-                <h3 id="demo-modal-title" className="font-display text-lg font-bold text-[#071B35]">
-                  NAGAR360 Platform Walkthrough
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Interactive pilot overview for Patna, Bihar
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDemoModal(false)}
-                className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100"
-                aria-label="Close demo dialog"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="p-6">
-              <div className="relative overflow-hidden rounded-xl bg-[#071B35]">
-                <img
-                  src={NAGAR_ASSETS.bridgeMobility}
-                  alt="Patna urban bridge and elevated road corridor"
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  className="h-60 w-full object-cover opacity-80"
-                />
-                <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-[#071B35] via-[#071B35]/40 to-transparent p-5 text-white">
-                  <p className="text-xs font-semibold text-[#4ADE80]">Guided Interactive Tour</p>
-                  <p className="mt-1 text-base font-bold">
-                    One unified spatial database powering citizens, field teams, and city admins.
-                  </p>
-                </div>
-              </div>
-              <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
-                  {
-                    role: 'admin' as UserRole,
-                    title: 'Admin Panel',
-                    desc: 'GIS, analytics, fleet & project monitoring',
-                    mod: 'dashboard' as DashboardModule,
-                  },
-                  {
-                    role: 'citizen' as UserRole,
-                    title: 'Citizen Panel',
-                    desc: 'Submit photo + GPS complaints & track status',
-                    mod: 'report' as DashboardModule,
-                  },
-                  {
-                    role: 'field' as UserRole,
-                    title: 'Field Team Panel',
-                    desc: 'View assigned tasks & upload work evidence',
-                    mod: 'dashboard' as DashboardModule,
-                  },
-                ].map((item) => (
-                    <button
-                      key={item.role}
-                      type="button"
-                      onClick={() => {
-                        setShowDemoModal(false);
-                        onOpenPortal(item.mod, item.role, item.title);
-                      }}
-                      className="rounded-xl border border-slate-200 p-3.5 text-left transition-colors hover:border-[#159447] hover:bg-emerald-50/50"
-                    >
-                      <p className="flex items-center gap-1.5 text-xs font-bold text-[#071B35]">
-                        {item.title}
-                      </p>
-                      <p className="mt-1 text-[11px] text-slate-500">{item.desc}</p>
-                    </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Info / Contact Modal */}
       {infoModal && (

@@ -73,14 +73,19 @@ export function AnalyticsModule({ complaints, wards, departments = [] }: Analyti
   const [range, setRange] = useState<'7D' | '30D' | '3M' | '1Y'>('30D');
 
   const chartSeries = DATA_BY_TAB[tab];
-  const wardPerf = wards.map((w) => {
-    const wc = complaints.filter((c) => c.wardNumber === w.wardNumber);
-    return {
-      ward: `Ward ${w.wardNumber}`,
-      resolved: wc.filter((c) => c.status === 'Resolved').length,
-      pending: wc.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected').length,
-    };
-  });
+  const wardPerf = [...wards]
+    .map((w) => {
+      const wc = complaints.filter((c) => c.wardNumber === w.wardNumber);
+      return {
+        ward: `W${w.wardNumber}`,
+        resolved: wc.filter((c) => c.status === 'Resolved').length,
+        pending: wc.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected').length,
+        total: wc.length,
+        eff: w.wasteEfficiency,
+      };
+    })
+    .sort((a, b) => b.total - a.total || b.eff - a.eff)
+    .slice(0, 8);
 
   const deptColors = ['#2563EB', '#159447', '#F59E0B', '#7C3AED', '#0D9488'];
   const deptEfficiency =

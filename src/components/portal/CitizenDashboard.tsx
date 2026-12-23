@@ -43,6 +43,7 @@ import { useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { NAGAR_ASSETS, PATNA_LOCATIONS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import { PublicTransparencyPage } from '../../pages/PublicTransparencyPage';
 import type {
   AlertNotification,
@@ -139,13 +140,7 @@ const CITIZEN_CATEGORIES: {
   },
 ];
 
-const WARD_OPTIONS = [
-  { number: 1, label: 'Ward 1 · Gandhi Maidan', lat: 25.6194, lng: 85.1445 },
-  { number: 9, label: 'Ward 9 · Fraser Road', lat: 25.6085, lng: 85.1369 },
-  { number: 12, label: 'Ward 12 · East Boring Road', lat: 25.6152, lng: 85.1188 },
-  { number: 14, label: 'Ward 14 · Kankarbagh', lat: 25.5978, lng: 85.1578 },
-  { number: 18, label: 'Ward 18 · Bailey Road', lat: 25.6079, lng: 85.0985 },
-];
+const WARD_OPTIONS = PATNA_WARD_OPTIONS;
 
 const TRACK_STEPS = [
   { label: 'Submitted', sub: 'Logged in system' },
@@ -270,7 +265,7 @@ export function CitizenDashboard({
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(() => {
     const m = user.ward?.match(/\d+/);
     const num = m ? Number(m[0]) : 14;
-    const match = WARD_OPTIONS.find((w) => w.number === num) || WARD_OPTIONS[3];
+    const match = WARD_OPTIONS.find((w) => w.number === num) || WARD_OPTIONS.find((w) => w.number === 14) || WARD_OPTIONS[0];
     return { lat: match.lat, lng: match.lng };
   });
   const [gpsStatus, setGpsStatus] = useState<'default' | 'device' | 'pinned' | 'denied'>('default');
@@ -2432,16 +2427,23 @@ export function CitizenDashboard({
                   All Patna
                 </button>
               )}
-              {wards.map((w) => (
-                <button
-                  key={w.wardNumber}
-                  type="button"
-                  onClick={() => setMapFocus(w.center)}
-                  className="rounded-lg bg-[#F5F8FC] px-2.5 py-1 font-semibold text-[#071B35] hover:bg-emerald-50 hover:text-[#159447] dark:bg-slate-800 dark:text-slate-200"
-                >
-                  W{w.wardNumber}
-                </button>
-              ))}
+              <select
+                value=""
+                aria-label="Jump to any Patna ward"
+                onChange={(e) => {
+                  const wNum = Number(e.target.value);
+                  const found = wards.find((w) => w.wardNumber === wNum);
+                  if (found) setMapFocus(found.center);
+                }}
+                className="rounded-lg border border-slate-200 bg-[#F5F8FC] px-2.5 py-1 text-[11px] font-semibold text-[#071B35] focus:border-[#159447] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+              >
+                <option value="">Jump to Ward (1–{wards.length})...</option>
+                {wards.map((w) => (
+                  <option key={w.wardNumber} value={w.wardNumber}>
+                    Ward {w.wardNumber} · {w.name}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </div>

@@ -26,6 +26,7 @@ import {
 import { api } from '../../lib/api';
 import { NAGAR_ASSETS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type { AttendanceRecord, AuthUser, Complaint, FieldStaff, FieldTask } from '../../types';
 import { KpiCard } from '../KpiCard';
 import { PatnaMap, type MapMarkerItem } from '../PatnaMap';
@@ -39,7 +40,7 @@ interface FieldTeamModuleProps {
   onRefresh: () => Promise<void>;
 }
 
-const ALL_WARDS = Array.from({ length: 18 }, (_, i) => `Ward ${i + 1}`);
+const ALL_WARDS = PATNA_WARD_OPTIONS;
 
 export function FieldTeamModule({
   user,
@@ -668,7 +669,7 @@ export function FieldTeamModule({
                 <div>
                   <label className="mb-1 block font-semibold">Ward</label>
                   <select value={newTask.ward} onChange={(e) => setNewTask({ ...newTask, ward: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
-                    {ALL_WARDS.map((w) => <option key={w}>{w}</option>)}
+                    {ALL_WARDS.map((w) => <option key={w.value} value={w.value}>{w.label}</option>)}
                   </select>
                 </div>
                 <div>

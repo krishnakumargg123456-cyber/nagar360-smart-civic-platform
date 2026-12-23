@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { PATNA_75_WARDS } from '../src/lib/patnaWards.ts';
 import type {
   ActivityLog,
   AlertNotification,
@@ -209,83 +210,7 @@ function buildInitialStore(): DataStore {
       { id: 'DEP-ELEC', code: 'ELEC', name: 'Electrical & Streetlights', headName: 'Er. Manoj Tiwari', contactEmail: 'electrical@nagar360.in', staffCount: 15, activeIssues: 6, resolvedRate: 91 },
       { id: 'DEP-URBAN', code: 'URBAN', name: 'Urban Development & Parks', headName: 'Ms. Kavita Singh', contactEmail: 'urban@nagar360.in', staffCount: 10, activeIssues: 4, resolvedRate: 90 },
     ],
-    wards: [
-      {
-        wardNumber: 1,
-        name: 'Gandhi Maidan Central',
-        zone: 'Central Zone',
-        center: [25.6194, 85.1445],
-        polygon: [
-          [25.614, 85.136],
-          [25.614, 85.154],
-          [25.626, 85.154],
-          [25.626, 85.136],
-        ],
-        issuesCount: 28,
-        wasteEfficiency: 94,
-        population: 42500,
-      },
-      {
-        wardNumber: 9,
-        name: 'Fraser Road & Dak Bungalow',
-        zone: 'Central Zone',
-        center: [25.6085, 85.1369],
-        polygon: [
-          [25.603, 85.128],
-          [25.603, 85.146],
-          [25.614, 85.146],
-          [25.614, 85.128],
-        ],
-        issuesCount: 19,
-        wasteEfficiency: 92,
-        population: 38200,
-      },
-      {
-        wardNumber: 12,
-        name: 'East Boring Road',
-        zone: 'West Zone',
-        center: [25.6152, 85.1188],
-        polygon: [
-          [25.608, 85.107],
-          [25.608, 85.128],
-          [25.623, 85.128],
-          [25.623, 85.107],
-        ],
-        issuesCount: 34,
-        wasteEfficiency: 88,
-        population: 45100,
-      },
-      {
-        wardNumber: 14,
-        name: 'Kankarbagh Main',
-        zone: 'South Zone',
-        center: [25.5978, 85.1578],
-        polygon: [
-          [25.589, 85.144],
-          [25.589, 85.171],
-          [25.606, 85.171],
-          [25.606, 85.144],
-        ],
-        issuesCount: 41,
-        wasteEfficiency: 91,
-        population: 62800,
-      },
-      {
-        wardNumber: 18,
-        name: 'Bailey Road & Rajbansi Nagar',
-        zone: 'West Zone',
-        center: [25.6079, 85.0985],
-        polygon: [
-          [25.599, 85.086],
-          [25.599, 85.108],
-          [25.616, 85.108],
-          [25.616, 85.086],
-        ],
-        issuesCount: 24,
-        wasteEfficiency: 95,
-        population: 51400,
-      },
-    ],
+    wards: PATNA_75_WARDS.map((w) => ({ ...w })),
     complaints: [
       {
         id: 'NGR-2026-1042',
@@ -761,6 +686,13 @@ function ensureMigrations(s: DataStore): DataStore {
   if (!Array.isArray(s.departments)) s.departments = buildInitialStore().departments;
   if (!Array.isArray(s.attendance)) s.attendance = buildInitialStore().attendance;
   if (!Array.isArray(s.loginHistory)) s.loginHistory = [];
+  if (!Array.isArray(s.wards) || s.wards.length < PATNA_75_WARDS.length) {
+    const existingByNum = new Map((s.wards || []).map((w) => [w.wardNumber, w]));
+    s.wards = PATNA_75_WARDS.map((w) => {
+      const prev = existingByNum.get(w.wardNumber);
+      return prev ? { ...w, wasteEfficiency: prev.wasteEfficiency } : { ...w };
+    });
+  }
   if (s.settings) {
     if (s.settings.publicTransparencyEnabled === undefined) s.settings.publicTransparencyEnabled = true;
     if (!s.settings.transparencyNote) {

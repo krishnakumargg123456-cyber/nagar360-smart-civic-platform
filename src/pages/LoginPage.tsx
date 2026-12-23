@@ -23,6 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { NagarLogo } from '../components/NagarLogo';
 import { api, setAuthToken } from '../lib/api';
 import { NAGAR_ASSETS } from '../lib/assets';
+import { PATNA_WARD_OPTIONS } from '../lib/patnaWards';
 import type { AuthUser, UserRole } from '../types';
 
 type AuthMode = 'login' | 'register' | 'forgot' | 'reset' | 'claim-admin';
@@ -38,13 +39,10 @@ interface LoginPageProps {
   onSwitchMode: (mode: 'login' | 'register' | 'reset') => void;
 }
 
-const DEFAULT_WARD_OPTIONS = [
-  { value: 'Ward 1', label: 'Ward 1 – Gandhi Maidan' },
-  { value: 'Ward 9', label: 'Ward 9 – Fraser Road' },
-  { value: 'Ward 12', label: 'Ward 12 – East Boring Road' },
-  { value: 'Ward 14', label: 'Ward 14 – Kankarbagh' },
-  { value: 'Ward 18', label: 'Ward 18 – Bailey Road' },
-];
+const DEFAULT_WARD_OPTIONS = PATNA_WARD_OPTIONS.map((w) => ({
+  value: w.value,
+  label: w.shortLabel,
+}));
 
 const ROLE_CONFIG: Record<
   UserRole,
