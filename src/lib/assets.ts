@@ -1,3 +1,5 @@
+import { PATNA_75_WARDS } from './patnaWards';
+
 // Client-side asset URLs (never import these from server.ts)
 export const NAGAR_ASSETS = {
   logo: '/assets/aistudio/NAGAR360_Smart_City_GIS_Logo_ba929f52.png',
@@ -9,14 +11,26 @@ export const NAGAR_ASSETS = {
   bridgeMobility: '/src/assets/images/patna_bridge_mobility_1797942767090.jpg',
 } as const;
 
-export const PATNA_LOCATIONS = [
-  { name: 'Patna, Bihar', label: 'Patna (All Wards)', lat: 25.6093, lng: 85.1376, zoom: 13 },
-  { name: 'Gandhi Maidan', label: 'Ward 1 · Gandhi Maidan', lat: 25.6194, lng: 85.1445, zoom: 15 },
-  { name: 'Fraser Road', label: 'Ward 9 · Fraser Road', lat: 25.6085, lng: 85.1369, zoom: 15 },
-  { name: 'East Boring Road', label: 'Ward 12 · East Boring Road', lat: 25.6152, lng: 85.1188, zoom: 15 },
-  { name: 'Kankarbagh', label: 'Ward 14 · Kankarbagh', lat: 25.5978, lng: 85.1578, zoom: 15 },
-  { name: 'Bailey Road', label: 'Ward 18 · Bailey Road', lat: 25.6079, lng: 85.0985, zoom: 15 },
-] as const;
+export interface PatnaLocationOption {
+  name: string;
+  label: string;
+  lat: number;
+  lng: number;
+  zoom: number;
+  zone?: string;
+}
+
+export const PATNA_LOCATIONS: PatnaLocationOption[] = [
+  { name: 'Patna, Bihar', label: 'Patna (All 75 Wards)', lat: 25.6093, lng: 85.1376, zoom: 12 },
+  ...PATNA_75_WARDS.map((w) => ({
+    name: `Ward ${w.wardNumber} · ${w.name}`,
+    label: `Ward ${w.wardNumber} · ${w.name}`,
+    lat: w.center[0],
+    lng: w.center[1],
+    zoom: 15,
+    zone: w.zone,
+  })),
+];
 
 export const DEPARTMENTS = [
   'Public Works Department',

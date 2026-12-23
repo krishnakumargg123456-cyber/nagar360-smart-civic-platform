@@ -84,6 +84,7 @@ export function HomePage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [infoModal, setInfoModal] = useState<'about' | 'privacy' | 'terms' | 'contact' | null>(null);
   const [previewSearch, setPreviewSearch] = useState('');
+  const [citySearch, setCitySearch] = useState('');
   const [contactSent, setContactSent] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
   const [contactSubmittedName, setContactSubmittedName] = useState('');
@@ -136,6 +137,16 @@ export function HomePage({
       document.body.style.overflow = prevOverflow;
     };
   }, [infoModal]);
+
+  const filteredCityLocations = useMemo(() => {
+    const q = citySearch.trim().toLowerCase();
+    if (!q) return PATNA_LOCATIONS;
+    return PATNA_LOCATIONS.filter(
+      (loc) =>
+        loc.label.toLowerCase().includes(q) ||
+        (loc.zone || '').toLowerCase().includes(q)
+    );
+  }, [citySearch]);
 
   const activeLocation =
     PATNA_LOCATIONS.find((l) => l.name === selectedCity) || PATNA_LOCATIONS[0];
@@ -356,33 +367,70 @@ export function HomePage({
                 type="button"
                 aria-expanded={openDropdown === 'city'}
                 aria-haspopup="listbox"
-                onClick={() => setOpenDropdown(openDropdown === 'city' ? null : 'city')}
-                className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#F5F8FC] px-3.5 py-2 text-xs font-semibold text-[#071B35] transition-colors hover:border-slate-300 whitespace-nowrap"
+                onClick={() => {
+                  setCitySearch('');
+                  setOpenDropdown(openDropdown === 'city' ? null : 'city');
+                }}
+                className="flex max-w-[195px] items-center gap-1.5 rounded-full border border-slate-200 bg-[#F5F8FC] px-3.5 py-2 text-xs font-semibold text-[#071B35] transition-colors hover:border-slate-300 whitespace-nowrap"
               >
-                <MapPin className="h-3.5 w-3.5 text-[#071B35]" />
-                {selectedCity}
-                <ChevronDown className={`h-3.5 w-3.5 text-slate-500 transition-transform ${openDropdown === 'city' ? 'rotate-180' : ''}`} />
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#159447]" />
+                <span className="truncate">{selectedCity}</span>
+                <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${openDropdown === 'city' ? 'rotate-180' : ''}`} />
               </button>
               {openDropdown === 'city' && (
-                <div role="listbox" className="animate-nagar-dropdown absolute top-full right-0 mt-1 w-56 rounded-2xl border border-[#E8EDF4] bg-white p-1.5 shadow-xl">
-                  {PATNA_LOCATIONS.map((loc) => (
-                    <button
-                      key={loc.name}
-                      type="button"
-                      onClick={() => {
-                        onSelectCity(loc.name);
-                        setOpenDropdown(null);
-                      }}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-medium ${
-                        selectedCity === loc.name
-                          ? 'bg-emerald-50 text-[#159447]'
-                          : 'text-[#263445] hover:bg-[#F5F8FC]'
-                      }`}
-                    >
-                      <span>{loc.label}</span>
-                      {selectedCity === loc.name && <Check className="h-3.5 w-3.5" />}
-                    </button>
-                  ))}
+                <div role="listbox" className="animate-nagar-dropdown absolute top-full right-0 mt-1.5 w-80 overflow-hidden rounded-2xl border border-[#E8EDF4] bg-white p-2 shadow-xl">
+                  <div className="relative mb-2">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={citySearch}
+                      onChange={(e) => setCitySearch(e.target.value)}
+                      placeholder="Search Ward 1–75, area, or circle..."
+                      aria-label="Search Patna wards"
+                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] py-1.5 pr-7 pl-8 text-xs text-[#071B35] focus:border-[#159447] focus:bg-white focus:outline-none"
+                    />
+                    {citySearch && (
+                      <button
+                        type="button"
+                        onClick={() => setCitySearch('')}
+                        aria-label="Clear ward search"
+                        className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-[#071B35]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="custom-scrollbar max-h-72 space-y-0.5 overflow-y-auto pr-1">
+                    {filteredCityLocations.map((loc) => (
+                      <button
+                        key={loc.name}
+                        type="button"
+                        onClick={() => {
+                          onSelectCity(loc.name);
+                          setOpenDropdown(null);
+                          setCitySearch('');
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium ${
+                          selectedCity === loc.name
+                            ? 'bg-emerald-50 text-[#159447]'
+                            : 'text-[#263445] hover:bg-[#F5F8FC]'
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block truncate">{loc.label}</span>
+                          {loc.zone && (
+                            <span className="block truncate text-[10px] font-normal text-slate-400">
+                              {loc.zone}
+                            </span>
+                          )}
+                        </span>
+                        {selectedCity === loc.name && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    ))}
+                    {filteredCityLocations.length === 0 && (
+                      <p className="py-4 text-center text-xs text-slate-400">No matching ward found</p>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -543,17 +591,17 @@ export function HomePage({
                 key={card.title}
                 type="button"
                 onClick={() => onOpenPortal(card.target, 'admin', card.title)}
-                className="group flex items-center justify-between gap-3 rounded-[16px] border border-[#E8EDF4] bg-white px-4 py-4 text-left shadow-[0_8px_24px_rgba(7,27,53,0.06)] transition-all duration-200 hover:-translate-y-1 hover:border-[#159447]/40 hover:shadow-[0_12px_28px_rgba(7,27,53,0.10)]"
+                className="group flex items-center justify-between gap-2.5 rounded-[16px] border border-[#E8EDF4] bg-white px-3.5 py-3.5 text-left shadow-[0_8px_24px_rgba(7,27,53,0.06)] transition-all duration-200 hover:-translate-y-1 hover:border-[#159447]/40 hover:shadow-[0_12px_28px_rgba(7,27,53,0.10)]"
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${card.iconBg}`}>
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${card.iconBg}`}>
                     <Icon className={`h-5 w-5 ${card.iconColor}`} />
                   </div>
                   <div className="min-w-0">
-                    <h2 className="truncate text-[13.5px] font-bold text-[#071B35]">
+                    <h2 className="text-[12.5px] leading-tight font-bold text-[#071B35]">
                       {card.title}
                     </h2>
-                    <p className="truncate text-[11.5px] text-slate-500">
+                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
                       {card.subtitle}
                     </p>
                   </div>
@@ -659,11 +707,11 @@ export function HomePage({
                       value={selectedCity}
                       onChange={(e) => onSelectCity(e.target.value)}
                       aria-label="Preview location"
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#071B35] focus:border-[#159447] focus:outline-none"
+                      className="max-w-[160px] truncate rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#071B35] focus:border-[#159447] focus:outline-none"
                     >
                       {PATNA_LOCATIONS.map((loc) => (
                         <option key={loc.name} value={loc.name}>
-                          {loc.name.replace(', Bihar', '')}
+                          {loc.name === 'Patna, Bihar' ? 'All 75 Wards' : loc.label}
                         </option>
                       ))}
                     </select>

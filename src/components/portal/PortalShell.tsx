@@ -378,7 +378,7 @@ export function PortalShell({
               value={selectedCity}
               onChange={(e) => onSelectCity(e.target.value)}
               aria-label="Select Patna ward or zone"
-              className="hidden rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#071B35] focus:border-[#159447] focus:outline-none sm:block dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="hidden max-w-[210px] truncate rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#071B35] focus:border-[#159447] focus:outline-none sm:block dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             >
               {PATNA_LOCATIONS.map((loc) => (
                 <option key={loc.name} value={loc.name}>
