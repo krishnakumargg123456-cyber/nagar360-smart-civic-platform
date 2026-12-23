@@ -106,7 +106,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ role }),
     }),
-  updateProfile: (body: { name: string; phone: string; address: string }) =>
+  updateProfile: (body: { name: string; phone: string; address: string; ward?: string }) =>
     request<{ user: AuthUser; token: string }>('/api/profile', {
       method: 'PATCH',
       body: JSON.stringify(body),

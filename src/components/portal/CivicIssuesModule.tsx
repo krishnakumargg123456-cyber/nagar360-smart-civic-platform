@@ -139,27 +139,32 @@ export function CivicIssuesModule({
     });
   }, [complaints, statusFilter, priorityFilter, categoryFilter, combinedSearch]);
 
-  const mapMarkers: MapMarkerItem[] = filteredRows.map((c) => ({
-    id: c.id,
-    lat: c.lat,
-    lng: c.lng,
-    title: c.title,
-    subtitle: `${c.ward} · ${c.id}`,
-    badge: c.priority,
-    meta: c.status,
-    color:
-      c.status === 'Resolved'
-        ? 'green'
-        : c.priority === 'Critical'
-        ? 'red'
-        : c.priority === 'High'
-        ? 'orange'
-        : 'blue',
-    symbol: c.status === 'Resolved' ? '✓' : '!',
-  }));
+  const mapMarkers: MapMarkerItem[] = useMemo(
+    () =>
+      filteredRows.map((c) => ({
+        id: c.id,
+        lat: c.lat,
+        lng: c.lng,
+        title: c.title,
+        subtitle: `${c.ward} · ${c.id}`,
+        badge: c.priority,
+        meta: c.status,
+        color:
+          c.status === 'Resolved'
+            ? 'green'
+            : c.priority === 'Critical'
+            ? 'red'
+            : c.priority === 'High'
+            ? 'orange'
+            : 'blue',
+        symbol: c.status === 'Resolved' ? '✓' : '!',
+      })),
+    [filteredRows]
+  );
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setToast({ type: 'err', text: 'Please select a PNG, JPG, or WEBP image.' });
@@ -403,8 +408,8 @@ export function CivicIssuesModule({
             Live share across {stats.total} records
           </p>
           <div className="mt-3 flex flex-1 items-center gap-4">
-            <div className="relative h-36 w-36 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="relative h-36 w-36 shrink-0 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={144}>
                 <PieChart>
                   <Pie
                     data={categoryChartData}
@@ -559,6 +564,12 @@ export function CivicIssuesModule({
                     {c.duplicateOfId && (
                       <p className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] font-medium text-amber-700 dark:text-amber-400">
                         <Copy className="h-3 w-3" /> Possible duplicate of {c.duplicateOfId}
+                      </p>
+                    )}
+                    {typeof c.citizenRating === 'number' && (
+                      <p className="mt-0.5 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400">
+                        {'★'.repeat(c.citizenRating)} ({c.citizenRating}/5)
+                        {c.citizenFeedback ? ` · "${c.citizenFeedback.slice(0, 42)}${c.citizenFeedback.length > 42 ? '…' : ''}"` : ''}
                       </p>
                     )}
                   </td>
@@ -794,6 +805,22 @@ export function CivicIssuesModule({
                         className="h-40 w-full rounded-xl object-cover bg-slate-100"
                       />
                     </div>
+                  )}
+                </div>
+              )}
+
+              {(typeof inspector.citizenRating === 'number' || inspector.citizenFeedback) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs dark:border-amber-900/50 dark:bg-amber-950/20">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-amber-900 dark:text-amber-200">Citizen Resolution Feedback</span>
+                    {typeof inspector.citizenRating === 'number' && (
+                      <span className="font-bold text-amber-600">
+                        {'★'.repeat(inspector.citizenRating)} ({inspector.citizenRating}/5)
+                      </span>
+                    )}
+                  </div>
+                  {inspector.citizenFeedback && (
+                    <p className="mt-1 text-amber-900/90 dark:text-amber-100">{inspector.citizenFeedback}</p>
                   )}
                 </div>
               )}

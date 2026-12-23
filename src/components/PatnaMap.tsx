@@ -51,9 +51,10 @@ function createPinIcon(item: MapMarkerItem): L.DivIcon {
   const label = (item.symbol || '•').slice(0, 2);
   return L.divIcon({
     className: 'nagar-custom-pin',
-    html: `<div style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;background:${bg};color:#fff;font-size:12px;font-weight:700;border:2.5px solid #fff;box-shadow:0 4px 12px rgba(7,27,53,0.28);transform:translate(-50%,-50%);">${label}</div>`,
+    html: `<div style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;background:${bg};color:#fff;font-size:12px;font-weight:700;border:2.5px solid #fff;box-shadow:0 4px 12px rgba(7,27,53,0.28);box-sizing:border-box;">${label}</div>`,
     iconSize: [30, 30],
     iconAnchor: [15, 15],
+    popupAnchor: [0, -16],
   });
 }
 
@@ -81,11 +82,19 @@ export function PatnaMap({
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const onMarkerClickRef = useRef(onMarkerClick);
+  const onMapClickRef = useRef(onMapClick);
+
+  useEffect(() => {
+    onMarkerClickRef.current = onMarkerClick;
+    onMapClickRef.current = onMapClick;
+  }, [onMarkerClick, onMapClick]);
 
   // Initialize Leaflet map once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, {
+    const container = containerRef.current;
+    const map = L.map(container, {
       center,
       zoom,
       zoomControl: interactive,
@@ -97,13 +106,22 @@ export function PatnaMap({
     layerGroupRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
 
-    if (onMapClick) {
-      map.on('click', (e: L.LeafletMouseEvent) => {
-        onMapClick(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6)));
-      });
-    }
+    map.on('click', (e: L.LeafletMouseEvent) => {
+      if (onMapClickRef.current) {
+        onMapClickRef.current(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6)));
+      }
+    });
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            map.invalidateSize({ animate: false });
+          })
+        : null;
+    resizeObserver?.observe(container);
 
     return () => {
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
@@ -226,7 +244,7 @@ export function PatnaMap({
       `;
       marker.bindPopup(popupEl);
       marker.on('click', () => {
-        if (onMarkerClick) onMarkerClick(m);
+        if (onMarkerClickRef.current) onMarkerClickRef.current(m);
       });
       marker.addTo(group);
     });

@@ -82,6 +82,8 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [resetToken, setResetToken] = useState<string>(() => getResetTokenFromSearch());
   const [demoLoadingRole, setDemoLoadingRole] = useState<UserRole | null>(null);
   const [demoError, setDemoError] = useState<string | null>(null);
@@ -96,15 +98,18 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (silent) setIsSyncing(true);
+    else setLoading(true);
     try {
       const payload = await api.getBootstrap();
       setData(payload);
+      setLastSyncedAt(new Date());
     } catch (err) {
       console.error('Failed to load NAGAR360 data:', err);
     } finally {
-      setLoading(false);
+      if (silent) setIsSyncing(false);
+      else setLoading(false);
     }
   }, []);
 
@@ -140,11 +145,41 @@ export default function App() {
   // Reload strictly role-scoped data whenever authenticated user changes
   useEffect(() => {
     if (user) {
-      loadData();
+      loadData(false);
     } else {
       setData(null);
+      setLastSyncedAt(null);
     }
   }, [user, loadData]);
+
+  // Automatic live polling so Admin (and all roles) see citizen & field updates automatically
+  const refreshRateSetting = data?.settings?.refreshRate || '30 sec';
+  useEffect(() => {
+    if (!user) return;
+    const intervalMs =
+      refreshRateSetting === 'Real-time'
+        ? 10_000
+        : refreshRateSetting === '30 sec'
+        ? 30_000
+        : refreshRateSetting === '1 min'
+        ? 60_000
+        : 300_000;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadData(true);
+      }
+    }, intervalMs);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadData(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, refreshRateSetting, loadData]);
 
   // Sync Tailwind v4 `.dark` class with Admin theme setting
   useEffect(() => {
@@ -271,12 +306,13 @@ export default function App() {
           navigate('/transparency', 'transparency');
         }}
         onAuthenticated={handleAuthenticated}
-        onSwitchMode={(m) =>
+        onSwitchMode={(m) => {
+          if (m === 'register') setPendingDestination(null);
           navigate(
             m === 'register' ? '/register' : m === 'reset' ? '/reset-password' : '/login',
             m === 'register' ? 'register' : m === 'reset' ? 'reset-password' : 'login'
-          )
-        }
+          );
+        }}
       />
     );
   }
@@ -294,6 +330,9 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         notifications={data?.notifications || []}
+        isSyncing={isSyncing}
+        lastSyncedAt={lastSyncedAt}
+        onManualSync={() => void loadData(true)}
         adminBadges={
           user.role === 'admin' && data
             ? {
@@ -377,6 +416,8 @@ export default function App() {
                 wards={data.wards}
                 fieldTasks={data.fieldTasks}
                 fieldStaff={data.fieldStaff}
+                attendanceHistory={data.attendanceHistory}
+                managedUsers={data.managedUsers}
                 departments={data.departments}
                 wasteVehicles={data.wasteVehicles}
                 projects={data.projects}
@@ -422,6 +463,7 @@ export default function App() {
               <AnalyticsModule
                 complaints={data.complaints}
                 wards={data.wards}
+                departments={data.departments}
               />
             )}
             {activeModule === 'projects' && (
@@ -437,6 +479,7 @@ export default function App() {
                 staff={data.fieldStaff}
                 tasks={data.fieldTasks}
                 complaints={data.complaints}
+                attendanceHistory={data.attendanceHistory}
                 onRefresh={loadData}
               />
             )}
@@ -518,8 +561,14 @@ export default function App() {
       <HomePage
         selectedCity={selectedCity}
         onSelectCity={setSelectedCity}
-        onNavigateLogin={() => navigate('/login', 'login')}
-        onNavigateRegister={() => navigate('/register', 'register')}
+        onNavigateLogin={() => {
+          setPendingDestination(null);
+          navigate('/login', 'login');
+        }}
+        onNavigateRegister={() => {
+          setPendingDestination(null);
+          navigate('/register', 'register');
+        }}
         onNavigateTransparency={() => navigate('/transparency', 'transparency')}
         onOpenPortal={enterPortalWithRole}
         onStartDemoSession={handleStartDemoSession}

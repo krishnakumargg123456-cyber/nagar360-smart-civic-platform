@@ -11,6 +11,7 @@ import {
   ClipboardList,
   Clock,
   CloudOff,
+  Download,
   ExternalLink,
   Eye,
   HardHat,
@@ -35,6 +36,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { NAGAR_ASSETS } from '../../lib/assets';
+import { downloadCsv } from '../../lib/export';
 import type {
   AlertNotification,
   AttendanceRecord,
@@ -218,8 +220,12 @@ export function FieldDashboard({
 }: FieldDashboardProps) {
   const myStaff = staff[0] || null;
   const [selectedTaskId, setSelectedTaskId] = useState(tasks[0]?.id || '');
-  const [inspectTask, setInspectTask] = useState<FieldTask | null>(null);
+  const [inspectTaskId, setInspectTaskId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; label: string } | null>(null);
+  const inspectTask = useMemo(
+    () => (inspectTaskId ? tasks.find((t) => t.id === inspectTaskId) || null : null),
+    [inspectTaskId, tasks]
+  );
 
   // Filters
   const [taskSearch, setTaskSearch] = useState('');
@@ -228,7 +234,7 @@ export function FieldDashboard({
   const [mapFilter, setMapFilter] = useState<'all' | 'open' | 'completed'>('all');
   const [mapStyle, setMapStyle] = useState<'streets' | 'satellite'>('streets');
   const [approvalTab, setApprovalTab] = useState<'all' | 'pending' | 'approved' | 'rework'>('all');
-  const [notifFilter, setNotifFilter] = useState<'all' | 'Important' | 'Info' | 'Resolved'>('all');
+  const [notifFilter, setNotifFilter] = useState<'all' | 'Critical' | 'Important' | 'Info' | 'Resolved'>('all');
 
   // Forms
   const [statusNotes, setStatusNotes] = useState('');
@@ -247,6 +253,29 @@ export function FieldDashboard({
     }
   }, [tasks, selectedTaskId]);
 
+  // Clear draft evidence / GPS / notes when switching to a different task so nothing leaks across tasks
+  useEffect(() => {
+    setBeforePhoto(undefined);
+    setAfterPhoto(undefined);
+    setInspectionPhoto(undefined);
+    setEvidenceGps(null);
+    setGpsNotice(null);
+    setStatusNotes('');
+  }, [selectedTaskId]);
+
+  // Escape key closes open modals cleanly
+  useEffect(() => {
+    if (!inspectTaskId && !lightbox) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (lightbox) setLightbox(null);
+        else setInspectTaskId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inspectTaskId, lightbox]);
+
   // Offline task update queue (non-sensitive task drafts only)
   const OFFLINE_QUEUE_KEY = 'nagar360_field_offline_queue';
   type QueuedTaskUpdate = { id: string; taskId: string; payload: Record<string, unknown>; queuedAt: string };
@@ -261,12 +290,17 @@ export function FieldDashboard({
   });
   const [syncingQueue, setSyncingQueue] = useState(false);
 
-  const persistQueue = useCallback((next: QueuedTaskUpdate[]) => {
-    setOfflineQueue(next);
+  const persistQueue = useCallback((next: QueuedTaskUpdate[]): boolean => {
     try {
       localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+      setOfflineQueue(next);
+      return true;
     } catch {
-      // ignore quota errors
+      setToast({
+        type: 'err',
+        text: 'Local offline storage is full (large photos). Connect to the internet to upload directly.',
+      });
+      return false;
     }
   }, []);
 
@@ -366,6 +400,7 @@ export function FieldDashboard({
     setter: (data: string | undefined) => void
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setToast({ type: 'err', text: 'Please select a PNG, JPG, or WEBP photo.' });
@@ -415,15 +450,17 @@ export function FieldDashboard({
     successMsg: string
   ): Promise<boolean> => {
     if (!navigator.onLine) {
-      persistQueue([
+      const saved = persistQueue([
         ...offlineQueue,
         { id: `q-${Date.now()}`, taskId, payload, queuedAt: new Date().toISOString() },
       ]);
-      setToast({
-        type: 'ok',
-        text: `Offline: update for ${taskId} saved locally and will sync when back online.`,
-      });
-      return true;
+      if (saved) {
+        setToast({
+          type: 'ok',
+          text: `Offline: update for ${taskId} saved locally and will sync when back online.`,
+        });
+      }
+      return saved;
     }
     try {
       await api.updateFieldTask(taskId, payload);
@@ -432,15 +469,17 @@ export function FieldDashboard({
       return true;
     } catch (err) {
       if (err instanceof TypeError) {
-        persistQueue([
+        const saved = persistQueue([
           ...offlineQueue,
           { id: `q-${Date.now()}`, taskId, payload, queuedAt: new Date().toISOString() },
         ]);
-        setToast({
-          type: 'ok',
-          text: `Network unavailable: update for ${taskId} queued for automatic retry.`,
-        });
-        return true;
+        if (saved) {
+          setToast({
+            type: 'ok',
+            text: `Network unavailable: update for ${taskId} queued for automatic retry.`,
+          });
+        }
+        return saved;
       }
       setToast({
         type: 'err',
@@ -597,22 +636,26 @@ export function FieldDashboard({
     });
   }, [tasks, mapFilter]);
 
-  const taskMarkers: MapMarkerItem[] = mapTasks.map((t) => ({
-    id: t.id,
-    lat: t.lat,
-    lng: t.lng,
-    title: t.title,
-    subtitle: `${t.location} · ${t.dueText}`,
-    badge: t.priority,
-    meta: t.status,
-    color:
-      t.status === 'Verified' || t.status === 'Work Completed'
-        ? 'green'
-        : t.status === 'Rejected' || t.priority === 'Critical'
-        ? 'red'
-        : 'orange',
-    symbol: t.status === 'Verified' ? '✓' : t.status === 'Rejected' ? '!' : String(t.priority[0]),
-  }));
+  const taskMarkers: MapMarkerItem[] = useMemo(
+    () =>
+      mapTasks.map((t) => ({
+        id: t.id,
+        lat: t.lat,
+        lng: t.lng,
+        title: t.title,
+        subtitle: `${t.location} · ${t.dueText}`,
+        badge: t.priority,
+        meta: t.status,
+        color:
+          t.status === 'Verified' || t.status === 'Work Completed'
+            ? 'green'
+            : t.status === 'Rejected' || t.priority === 'Critical'
+            ? 'red'
+            : 'orange',
+        symbol: t.status === 'Verified' ? '✓' : t.status === 'Rejected' ? '!' : String(t.priority[0]),
+      })),
+    [mapTasks]
+  );
 
   const bannersAndModals = (
     <>
@@ -625,17 +668,32 @@ export function FieldDashboard({
                 ? `You are offline. ${offlineQueue.length} update${offlineQueue.length === 1 ? '' : 's'} queued locally.`
                 : `${offlineQueue.length} queued offline update${offlineQueue.length === 1 ? '' : 's'} ready to sync.`}
             </span>
-            {isOnline && offlineQueue.length > 0 && (
-              <button
-                type="button"
-                disabled={syncingQueue}
-                onClick={() => void syncOfflineQueue()}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#071B35] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0E294D]"
-              >
-                <RefreshCcw className="h-3 w-3" />
-                {syncingQueue ? 'Syncing...' : 'Sync Now'}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {isOnline && offlineQueue.length > 0 && (
+                <button
+                  type="button"
+                  disabled={syncingQueue}
+                  onClick={() => void syncOfflineQueue()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#071B35] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0E294D]"
+                >
+                  <RefreshCcw className="h-3 w-3" />
+                  {syncingQueue ? 'Syncing...' : 'Sync Now'}
+                </button>
+              )}
+              {offlineQueue.length > 0 && (
+                <button
+                  type="button"
+                  disabled={syncingQueue}
+                  onClick={() => {
+                    persistQueue([]);
+                    setToast({ type: 'ok', text: 'Cleared local offline queue.' });
+                  }}
+                  className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
         )}
         {toast && (
@@ -656,8 +714,14 @@ export function FieldDashboard({
 
       {/* Task Inspect Modal */}
       {inspectTask && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#071B35]/60 p-4 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#071B35]/60 p-4 backdrop-blur-sm"
+          onClick={() => setInspectTaskId(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <p className="font-mono text-[11px] font-semibold text-[#159447]">
@@ -672,7 +736,7 @@ export function FieldDashboard({
               <button
                 type="button"
                 aria-label="Close task details"
-                onClick={() => setInspectTask(null)}
+                onClick={() => setInspectTaskId(null)}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-[#071B35]"
               >
                 <X className="h-5 w-5" />
@@ -774,7 +838,7 @@ export function FieldDashboard({
                   type="button"
                   onClick={() => {
                     setSelectedTaskId(inspectTask.id);
-                    setInspectTask(null);
+                    setInspectTaskId(null);
                     onSelectModule('update-status');
                   }}
                   className="flex-1 rounded-xl bg-[#071B35] px-4 py-2 font-semibold text-white hover:bg-[#0E294D]"
@@ -785,7 +849,7 @@ export function FieldDashboard({
                   type="button"
                   onClick={() => {
                     setSelectedTaskId(inspectTask.id);
-                    setInspectTask(null);
+                    setInspectTaskId(null);
                     onSelectModule('upload-evidence');
                   }}
                   className="flex-1 rounded-xl bg-[#159447] px-4 py-2 font-semibold text-white hover:bg-[#117a3a]"
@@ -1058,7 +1122,7 @@ export function FieldDashboard({
                       <div className="flex shrink-0 items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setInspectTask(t)}
+                          onClick={() => setInspectTaskId(t.id)}
                           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#071B35] hover:bg-slate-50"
                         >
                           Inspect
@@ -1237,7 +1301,7 @@ export function FieldDashboard({
                   <div className="mt-4 grid grid-cols-3 gap-2">
                     <button
                       type="button"
-                      onClick={() => setInspectTask(t)}
+                      onClick={() => setInspectTaskId(t.id)}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[11px] font-semibold text-[#071B35] hover:border-[#159447]"
                     >
                       <Eye className="h-3.5 w-3.5" /> Inspect
@@ -1267,9 +1331,22 @@ export function FieldDashboard({
               );
             })}
             {filteredTasks.length === 0 && (
-              <p className="col-span-full rounded-xl bg-[#F5F8FC] p-10 text-center text-xs text-slate-500">
-                No tasks match your current filters.
-              </p>
+              <div className="col-span-full rounded-xl bg-[#F5F8FC] p-10 text-center text-xs text-slate-500">
+                <p>No tasks match your current filters.</p>
+                {(taskTab !== 'all' || priorityFilter !== 'All' || taskSearch.trim()) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTaskTab('all');
+                      setPriorityFilter('All');
+                      setTaskSearch('');
+                    }}
+                    className="mt-3 rounded-lg bg-[#159447] px-3.5 py-1.5 font-semibold text-white hover:bg-[#117a3a]"
+                  >
+                    Clear Filters
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -1330,7 +1407,7 @@ export function FieldDashboard({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setInspectTask(t)}
+                    onClick={() => setInspectTaskId(t.id)}
                     className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-[#071B35] hover:border-[#159447]"
                   >
                     Details
@@ -1505,27 +1582,43 @@ export function FieldDashboard({
             {activeTask && (
               <>
                 {/* 5-step Workflow Rail */}
-                <div className="rounded-xl bg-[#F5F8FC] p-4">
-                  <div className="grid grid-cols-5 gap-1">
-                    {WORKFLOW_STEPS.map((step, i) => {
-                      const done = i <= activeStep;
-                      return (
-                        <div key={step.label} className="flex flex-col items-center text-center">
-                          <div
-                            className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${
-                              done ? 'bg-[#159447] text-white' : 'bg-slate-200 text-slate-500'
-                            }`}
-                          >
-                            {i + 1}
-                          </div>
-                          <span className={`mt-1 text-[10px] font-semibold ${done ? 'text-[#071B35]' : 'text-slate-400'}`}>
-                            {step.label}
-                          </span>
-                        </div>
-                      );
-                    })}
+                {activeTask.status === 'Rejected' || activeTask.status === 'Unable to Complete' ? (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                    <div>
+                      <p className="font-bold">
+                        {activeTask.status === 'Rejected'
+                          ? 'Returned for Rework by Admin Supervisor'
+                          : 'Flagged as Unable to Complete'}
+                      </p>
+                      <p className="mt-0.5">
+                        {activeTask.adminReviewNote || activeTask.notes || 'Update remarks and attach updated photo evidence to resubmit.'}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="rounded-xl bg-[#F5F8FC] p-4">
+                    <div className="grid grid-cols-5 gap-1">
+                      {WORKFLOW_STEPS.map((step, i) => {
+                        const done = i <= activeStep;
+                        return (
+                          <div key={step.label} className="flex flex-col items-center text-center">
+                            <div
+                              className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${
+                                done ? 'bg-[#159447] text-white' : 'bg-slate-200 text-slate-500'
+                              }`}
+                            >
+                              {i + 1}
+                            </div>
+                            <span className={`mt-1 text-[10px] font-semibold ${done ? 'text-[#071B35]' : 'text-slate-400'}`}>
+                              {step.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2011,14 +2104,29 @@ export function FieldDashboard({
                   : 'Not checked in yet'}
               </p>
             </div>
-            <div className="flex gap-2.5">
+            <div className="flex flex-wrap gap-2">
+              {attendanceHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      `my-shift-attendance-${todayIso}.csv`,
+                      ['Date', 'Check In', 'Check Out', 'Status'],
+                      attendanceHistory.map((r) => [r.date, r.checkIn || '', r.checkOut || '', r.status])
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-semibold text-[#071B35] hover:border-[#159447]"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export CSV
+                </button>
+              )}
               <button
                 type="button"
                 disabled={saving || isCheckedIn}
                 onClick={() => handleAttendance('checkin')}
                 className="rounded-xl bg-[#159447] px-6 py-3 text-sm font-bold text-white hover:bg-[#117a3a] disabled:opacity-50"
               >
-                Check In
+                {isShiftDone ? 'Re-check In' : 'Check In'}
               </button>
               <button
                 type="button"
@@ -2094,48 +2202,78 @@ export function FieldDashboard({
               </div>
             </div>
             <div className="flex flex-wrap gap-1 rounded-xl bg-[#F5F8FC] p-1">
-              {(['all', 'Important', 'Info', 'Resolved'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setNotifFilter(f)}
-                  className={`rounded-lg px-3 py-1 text-[11px] font-semibold capitalize ${
-                    notifFilter === f ? 'bg-[#159447] text-white' : 'text-slate-600'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
+              {(['all', 'Critical', 'Important', 'Info', 'Resolved'] as const).map((f) => {
+                const count =
+                  f === 'all'
+                    ? notifications.length
+                    : notifications.filter((n) => n.severity === f).length;
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setNotifFilter(f)}
+                    className={`rounded-lg px-3 py-1 text-[11px] font-semibold capitalize ${
+                      notifFilter === f ? 'bg-[#159447] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    {f} ({count})
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div className="space-y-3">
-            {filteredNotifs.map((n) => (
-              <div key={n.id} className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-[#071B35]">{n.title}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        n.severity === 'Critical'
-                          ? 'bg-red-100 text-red-700'
-                          : n.severity === 'Important'
-                          ? 'bg-amber-100 text-amber-800'
-                          : n.severity === 'Resolved'
-                          ? 'bg-emerald-100 text-[#159447]'
-                          : 'bg-blue-100 text-blue-700'
-                      }`}
-                    >
-                      {n.severity}
+            {filteredNotifs.map((n) => {
+              const idMatch = n.title.match(/(TSK-[A-Z0-9-]+|NGR-\d{4}-\d+)/i);
+              const linkedTask = idMatch
+                ? tasks.find(
+                    (t) =>
+                      t.id.toLowerCase() === idMatch[1].toLowerCase() ||
+                      (t.complaintId && t.complaintId.toLowerCase() === idMatch[1].toLowerCase())
+                  )
+                : undefined;
+              return (
+                <div key={n.id} className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-[#071B35]">{n.title}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          n.severity === 'Critical'
+                            ? 'bg-red-100 text-red-700'
+                            : n.severity === 'Important'
+                            ? 'bg-amber-100 text-amber-800'
+                            : n.severity === 'Resolved'
+                            ? 'bg-emerald-100 text-[#159447]'
+                            : 'bg-blue-100 text-blue-700'
+                        }`}
+                      >
+                        {n.severity}
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] tabular-nums text-slate-400">
+                      {n.ward} · {n.timeLabel}
                     </span>
                   </div>
-                  <span className="text-[10.5px] tabular-nums text-slate-400">
-                    {n.ward} · {n.timeLabel}
-                  </span>
+                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600">{n.message}</p>
+                    {linkedTask && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedTaskId(linkedTask.id);
+                          setInspectTaskId(linkedTask.id);
+                        }}
+                        className="shrink-0 rounded-lg bg-[#071B35] px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-[#159447]"
+                      >
+                        Open {linkedTask.id} →
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-600">{n.message}</p>
-              </div>
-            ))}
+              );
+            })}
             {filteredNotifs.length === 0 && (
               <p className="rounded-xl bg-[#F5F8FC] p-8 text-center text-xs text-slate-500">
                 No dispatch alerts in this category.

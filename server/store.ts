@@ -799,18 +799,76 @@ function ensureMigrations(s: DataStore): DataStore {
   return s;
 }
 
+export function buildDemoSnapshot(): DataStore {
+  return buildInitialStore();
+}
+
+function ensureDefaultAccounts(store: DataStore): boolean {
+  let changed = false;
+  if (!store.users.some((u) => u.role === 'admin')) {
+    const adminPassword = process.env.DEFAULT_ADMIN_PASSWORD || 'Admin@Nagar360';
+    const { salt, hash } = hashPassword(adminPassword);
+    store.users.push({
+      id: 'USR-ADMIN-DEFAULT',
+      email: 'admin@nagar360.in',
+      name: 'Krishna Gupta',
+      role: 'admin',
+      designation: 'Municipal Administrator',
+      phone: '+91 98350 10001',
+      address: 'Maurya Lok Complex, Patna',
+      ward: 'All Wards',
+      department: 'Municipal Administration',
+      isActive: true,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: new Date().toISOString(),
+    });
+    store.adminClaimed = true;
+    changed = true;
+  }
+  if (!store.users.some((u) => u.role === 'field')) {
+    const fieldPassword = process.env.DEFAULT_FIELD_PASSWORD || 'Field@Nagar360';
+    const { salt, hash } = hashPassword(fieldPassword);
+    const fieldUserId = 'USR-FIELD-DEFAULT';
+    store.users.push({
+      id: fieldUserId,
+      email: 'field@nagar360.in',
+      name: 'Rohit Kumar',
+      role: 'field',
+      designation: 'Field Inspector',
+      phone: '+91 98354 12001',
+      address: 'Kankarbagh Main Road, Patna',
+      ward: 'Ward 14',
+      department: 'Water & Drainage Cell',
+      staffId: 'STF-01',
+      isActive: true,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: new Date().toISOString(),
+    });
+    const stf = store.fieldStaff.find((s) => s.id === 'STF-01');
+    if (stf) stf.userId = fieldUserId;
+    changed = true;
+  }
+  return changed;
+}
+
 export function getStore(): DataStore {
   if (cachedStore) return cachedStore;
   try {
     if (fs.existsSync(STORE_FILE)) {
       const raw = fs.readFileSync(STORE_FILE, 'utf8');
-      cachedStore = ensureMigrations(JSON.parse(raw) as DataStore);
+      const loaded = ensureMigrations(JSON.parse(raw) as DataStore);
+      const seeded = ensureDefaultAccounts(loaded);
+      cachedStore = loaded;
+      if (seeded) saveStore(cachedStore);
       return cachedStore;
     }
   } catch (err) {
     console.warn('Could not load saved store, initializing fresh seed:', err);
   }
   cachedStore = buildInitialStore();
+  ensureDefaultAccounts(cachedStore);
   saveStore(cachedStore);
   return cachedStore;
 }

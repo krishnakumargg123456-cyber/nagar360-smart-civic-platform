@@ -23,6 +23,7 @@ import {
   Menu,
   MessageSquare,
   MessageSquareWarning,
+  RefreshCw,
   RotateCcw,
   Route,
   Search,
@@ -35,7 +36,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NAGAR_ASSETS, PATNA_LOCATIONS } from '../../lib/assets';
 import type { AlertNotification, AuthUser, DashboardModule } from '../../types';
 import { NagarLogo } from '../NagarLogo';
@@ -51,6 +52,9 @@ interface PortalShellProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   notifications: AlertNotification[];
+  isSyncing?: boolean;
+  lastSyncedAt?: Date | null;
+  onManualSync?: () => void;
   adminBadges?: {
     verification?: number;
     sla?: number;
@@ -161,6 +165,9 @@ export function PortalShell({
   searchQuery,
   onSearchChange,
   notifications,
+  isSyncing = false,
+  lastSyncedAt = null,
+  onManualSync,
   adminBadges,
   fieldBadges,
   children,
@@ -168,6 +175,29 @@ export function PortalShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const headerMenusRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (headerMenusRef.current && !headerMenusRef.current.contains(e.target as Node)) {
+        setBellOpen(false);
+        setProfileOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setBellOpen(false);
+        setProfileOpen(false);
+        setMobileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, []);
 
   const unreadAlerts = notifications.filter((n) => !n.isResolved).length;
 
@@ -296,7 +326,7 @@ export function PortalShell({
             <MapPin className="h-3.5 w-3.5 text-[#4ADE80]" />
             <span>Patna, Bihar</span>
           </div>
-          <p className="mt-0.5 pl-5 text-[10px] text-slate-300">Smart City Initiative</p>
+          <p className="mt-0.5 pl-5 text-[10px] text-slate-300">Team CipherNova</p>
         </div>
       </div>
     </div>
@@ -381,7 +411,26 @@ export function PortalShell({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div ref={headerMenusRef} className="flex shrink-0 items-center gap-2 sm:gap-3">
+            {/* Live Sync Indicator & Manual Refresh */}
+            {onManualSync && (
+              <button
+                type="button"
+                onClick={onManualSync}
+                title="Refresh live records"
+                className="hidden items-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-[#159447] transition-colors hover:bg-emerald-100 md:inline-flex dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[#159447]" />
+                <span className="tabular-nums">
+                  {isSyncing
+                    ? 'Syncing...'
+                    : lastSyncedAt
+                    ? `Live · ${lastSyncedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Live'}
+                </span>
+                <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
             {/* Notification Bell */}
             <div className="relative">
               <button
@@ -417,9 +466,14 @@ export function PortalShell({
                   </div>
                   <div className="space-y-2">
                     {notifications.slice(0, 4).map((n) => (
-                      <div
+                      <button
                         key={n.id}
-                        className="rounded-xl bg-[#F8FAFC] p-2.5 text-xs dark:bg-slate-800/70"
+                        type="button"
+                        onClick={() => {
+                          setBellOpen(false);
+                          onSelectModule('notifications');
+                        }}
+                        className="w-full rounded-xl bg-[#F8FAFC] p-2.5 text-left text-xs transition-colors hover:bg-emerald-50/60 dark:bg-slate-800/70 dark:hover:bg-slate-800"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate font-semibold">{n.title}</span>
@@ -428,7 +482,7 @@ export function PortalShell({
                         <p className="mt-0.5 line-clamp-1 text-[11px] text-slate-500 dark:text-slate-300">
                           {n.message}
                         </p>
-                      </div>
+                      </button>
                     ))}
                     {notifications.length === 0 && (
                       <p className="py-3 text-center text-xs text-slate-400">No recent alerts.</p>
@@ -509,9 +563,32 @@ export function PortalShell({
           </div>
         </header>
 
+        {/* Showcase Demo Mode Notice Banner */}
+        {user.isDemo && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11.5px] font-semibold text-amber-900 sm:px-6">
+            <span>
+              SHOWCASE DEMO PREVIEW (Read-Only Sample Data) — Changes made in real Citizen, Field, or Admin accounts never appear here.
+            </span>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="rounded-lg bg-[#071B35] px-3 py-1 text-[10.5px] font-bold text-white hover:bg-[#159447]"
+            >
+              Exit Demo &amp; Sign In
+            </button>
+          </div>
+        )}
+
         {/* Scrollable Workspace Content */}
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-5 lg:p-6">
           {children}
+          <footer className="no-print mt-8 flex flex-col items-center justify-between gap-1 border-t border-slate-200/80 pt-4 text-[11px] text-slate-500 sm:flex-row dark:border-slate-800 dark:text-slate-400">
+            <p>
+              Created by <strong className="text-[#159447]">Team CipherNova</strong> · Designed by{' '}
+              <strong className="text-[#071B35] dark:text-slate-200">Krishna &amp; Minakshi</strong>
+            </p>
+            <p>© 2026 NAGAR360 · Patna Smart Civic Platform</p>
+          </footer>
         </main>
       </div>
     </div>

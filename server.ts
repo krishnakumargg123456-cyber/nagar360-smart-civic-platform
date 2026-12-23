@@ -7,6 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import {
   appendActivity,
   appendLoginHistory,
+  buildDemoSnapshot,
   createSessionToken,
   getStore,
   hashPassword,
@@ -177,11 +178,76 @@ function toPublicIssuePin(c: Complaint): PublicIssuePin {
   };
 }
 
+function computeLiveDepartments(store: ReturnType<typeof getStore>): Department[] {
+  return store.departments.map((d) => {
+    const deptComplaints = store.complaints.filter((c) => c.department === d.name);
+    const assignedStaff = store.fieldStaff.filter((s) => s.team === d.name || s.designation.includes(d.code)).length;
+    if (deptComplaints.length === 0) {
+      return {
+        ...d,
+        activeIssues: 0,
+        resolvedRate: d.resolvedRate,
+        staffCount: Math.max(d.staffCount, assignedStaff),
+      };
+    }
+    const resolved = deptComplaints.filter((c) => c.status === 'Resolved').length;
+    const active = deptComplaints.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected').length;
+    return {
+      ...d,
+      activeIssues: active,
+      resolvedRate: Math.round((resolved / deptComplaints.length) * 100),
+      staffCount: Math.max(d.staffCount, assignedStaff),
+    };
+  });
+}
+
+function computeLiveWards(store: ReturnType<typeof getStore>) {
+  return store.wards.map((w) => ({
+    ...w,
+    issuesCount: store.complaints.filter(
+      (c) => c.wardNumber === w.wardNumber && c.status !== 'Resolved' && c.status !== 'Rejected'
+    ).length,
+  }));
+}
+
+function computeLiveFieldStaff(store: ReturnType<typeof getStore>): FieldStaff[] {
+  return store.fieldStaff.map((s) => {
+    const workerTasks = store.fieldTasks.filter((t) => t.assignedToId === s.id);
+    const completed = workerTasks.filter(
+      (t) => t.status === 'Work Completed' || t.status === 'Verified'
+    ).length;
+    return {
+      ...s,
+      tasksAssigned: Math.max(s.tasksAssigned, workerTasks.length),
+      tasksCompleted: Math.max(s.tasksCompleted, completed),
+    };
+  });
+}
+
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '4mb' }));
   app.use(attachUser);
+
+  // Strict Showcase Demo isolation: Demo preview sessions are 100% read-only and NEVER modify real records
+  app.use('/api', (req, res, next) => {
+    if (
+      req.user?.isDemo &&
+      req.method !== 'GET' &&
+      req.method !== 'HEAD' &&
+      req.path !== '/auth/logout' &&
+      req.path !== '/auth/demo-session' &&
+      req.path !== '/assistant/ask' &&
+      req.path !== '/support/chat'
+    ) {
+      res.status(403).json({
+        error: 'Demo Showcase is read-only sample data. Sign in with a real account to make changes.',
+      });
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'NAGAR360' });
@@ -418,6 +484,20 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     store.users.push(newUser);
+    store.notifications.unshift({
+      id: `ALT-REG-${Date.now().toString().slice(-6)}`,
+      title: `New Citizen Registered: ${name}`,
+      message: `${name} (${email}) joined from ${ward}.`,
+      severity: 'Info',
+      category: 'User',
+      ward,
+      audience: 'Admin',
+      lat: 25.6093,
+      lng: 85.1376,
+      timeLabel: 'Just now',
+      createdAt: new Date().toISOString(),
+      isResolved: false,
+    });
     appendActivity(store, name, 'New citizen account registered', ward, 'system');
     saveStore(store);
 
@@ -731,15 +811,6 @@ async function startServer() {
       },
     };
     const authUser = profiles[role];
-    const store = getStore();
-    appendLoginHistory(store, {
-      email: authUser.email,
-      name: authUser.name,
-      role: authUser.role,
-      status: 'Demo Session',
-      detail: 'Evaluation preview',
-    });
-    saveStore(store);
     res.json({ user: authUser, token: createSessionToken(authUser) });
   });
 
@@ -750,15 +821,37 @@ async function startServer() {
     const nextName = clampString(req.body?.name, 100, user.name);
     const nextPhone = clampString(req.body?.phone, 24, user.phone || '');
     const nextAddress = clampString(req.body?.address, 240, user.address || '');
+    let nextWard = user.ward;
+    let nextDesignation = user.designation;
+
+    if (user.role === 'citizen' && typeof req.body?.ward === 'string' && req.body.ward.trim()) {
+      const requestedWard = clampString(req.body.ward, 40);
+      const validWardValues = new Set(store.wards.map((w) => `Ward ${w.wardNumber}`));
+      if (validWardValues.has(requestedWard)) {
+        nextWard = requestedWard;
+        nextDesignation = `Resident · ${requestedWard}`;
+      }
+    }
 
     const stored = store.users.find((u) => u.id === user.id);
     if (stored) {
       stored.name = nextName;
       stored.phone = nextPhone;
       stored.address = nextAddress;
+      if (user.role === 'citizen' && nextWard) {
+        stored.ward = nextWard;
+        stored.designation = nextDesignation;
+      }
       saveStore(store);
     }
-    const updated: AuthUser = { ...user, name: nextName, phone: nextPhone, address: nextAddress };
+    const updated: AuthUser = {
+      ...user,
+      name: nextName,
+      phone: nextPhone,
+      address: nextAddress,
+      ward: nextWard,
+      designation: nextDesignation,
+    };
     res.json({ user: updated, token: createSessionToken(updated) });
   });
 
@@ -788,14 +881,14 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // ROLE-SCOPED BOOTSTRAP (zero data leakage between roles!)
+  // ROLE-SCOPED BOOTSTRAP (Demo sessions receive a fresh isolated static showcase snapshot; real changes NEVER leak into Demo!)
   app.get('/api/bootstrap', requireAuth, (req, res) => {
-    const store = getStore();
     const user = req.user!;
+    const isDemo = Boolean(user.isDemo);
+    const store = isDemo ? buildDemoSnapshot() : getStore();
     const publicIssues = store.complaints.map(toPublicIssuePin);
 
     if (user.role === 'admin') {
-      const isDemo = Boolean(user.isDemo);
       res.json({
         role: 'admin',
         complaints: store.complaints,
@@ -804,31 +897,39 @@ async function startServer() {
         wastePoints: store.wastePoints,
         assets: store.assets,
         projects: store.projects,
-        fieldStaff: store.fieldStaff,
+        fieldStaff: computeLiveFieldStaff(store),
         fieldTasks: store.fieldTasks,
         attendanceHistory: store.attendance,
         notifications: store.notifications,
         activityLogs: store.activityLogs,
         loginHistory: isDemo
-          ? (store.loginHistory || []).filter((entry) => entry.status === 'Demo Session')
+          ? [
+              {
+                id: 'DEMO-LGH-1',
+                email: 'admin.demo@nagar360.in',
+                name: 'Administrator Showcase',
+                role: 'admin',
+                status: 'Demo Session',
+                detail: 'Static read-only showcase preview',
+                at: new Date().toISOString(),
+              },
+            ]
           : store.loginHistory || [],
-        departments: store.departments,
+        departments: computeLiveDepartments(store),
         managedUsers: isDemo ? [] : store.users.map(toManagedUser),
         settings: store.settings,
-        wards: store.wards,
-        isIllustrativeDemoData: true,
+        wards: computeLiveWards(store),
+        isIllustrativeDemoData: isDemo,
       });
       return;
     }
 
     if (user.role === 'citizen') {
       const ownComplaints = store.complaints.filter((c) => c.reportedById === user.id);
-      const citizenNotifs = store.notifications.filter(
-        (n) =>
-          n.audience === 'All' ||
-          n.audience === 'Citizens' ||
-          n.targetUserId === user.id
-      );
+      const citizenNotifs = store.notifications.filter((n) => {
+        if (n.targetUserId) return n.targetUserId === user.id;
+        return n.audience === 'All' || n.audience === 'Citizens';
+      });
       res.json({
         role: 'citizen',
         complaints: ownComplaints,
@@ -869,12 +970,10 @@ async function startServer() {
     const assignedComplaints = store.complaints.filter(
       (c) => c.assignedStaffId === staffId || ownComplaintIds.has(c.id)
     );
-    const fieldNotifs = store.notifications.filter(
-      (n) =>
-        n.audience === 'All' ||
-        n.audience === 'Field Team' ||
-        n.targetUserId === user.id
-    );
+    const fieldNotifs = store.notifications.filter((n) => {
+      if (n.targetUserId) return n.targetUserId === user.id;
+      return n.audience === 'All' || n.audience === 'Field Team';
+    });
     res.json({
       role: 'field',
       complaints: assignedComplaints,
@@ -986,7 +1085,12 @@ async function startServer() {
           (Math.abs(existing.lat - lat) < 0.004 && Math.abs(existing.lng - lng) < 0.004))
     );
 
-    const nextSeq = 1043 + store.complaints.length;
+    const existingMaxSeq = store.complaints.reduce((max, c) => {
+      const m = c.id.match(/(\d+)$/);
+      const n = m ? Number(m[1]) : 0;
+      return n > max ? n : max;
+    }, 1042);
+    const nextSeq = Math.max(existingMaxSeq + 1, 1043 + store.complaints.length);
     const nowIso = new Date().toISOString();
     const slaDeadline = new Date(Date.now() + slaHours * 3600_000).toISOString();
     const complaint: Complaint = {
@@ -1030,10 +1134,10 @@ async function startServer() {
 
     // Notify Admin
     store.notifications.unshift({
-      id: `ALT-${Date.now().toString().slice(-4)}`,
+      id: `ALT-${Date.now().toString().slice(-6)}`,
       title: `New Complaint: ${complaint.id}`,
-      message: `${title} reported in ${complaint.ward}.`,
-      severity: priority === 'Critical' ? 'Critical' : priority === 'High' ? 'Important' : 'Info',
+      message: `${title} reported in ${complaint.ward} (${autoPriority}).`,
+      severity: autoPriority === 'Critical' ? 'Critical' : autoPriority === 'High' ? 'Important' : 'Info',
       category,
       ward: complaint.ward,
       audience: 'Admin',
@@ -1045,9 +1149,9 @@ async function startServer() {
     });
     // Notify Citizen receipt
     store.notifications.unshift({
-      id: `ALT-C-${Date.now().toString().slice(-4)}`,
+      id: `ALT-C-${Date.now().toString().slice(-6)}`,
       title: `Complaint Received (${complaint.id})`,
-      message: `Your report "${title}" has been received and is awaiting review.`,
+      message: `Your report "${title}" has been received and assigned a ${slaHours}h SLA target.`,
       severity: 'Info',
       category: 'Complaint',
       ward: complaint.ward,
@@ -1159,7 +1263,29 @@ async function startServer() {
       if (typeof req.body?.citizenFeedback === 'string') {
         complaint.citizenFeedback = clampString(req.body.citizenFeedback, 400);
       }
-      complaint.updatedAt = new Date().toISOString();
+      const nowIso = new Date().toISOString();
+      complaint.updatedAt = nowIso;
+      appendActivity(
+        store,
+        user.name,
+        `Submitted feedback (${complaint.citizenRating || 0}★) on ${complaint.id}`,
+        complaint.citizenFeedback || complaint.ward,
+        'complaint'
+      );
+      store.notifications.unshift({
+        id: `ALT-FB-${Date.now().toString().slice(-6)}`,
+        title: `Citizen Feedback (${complaint.id})`,
+        message: `${user.name} rated "${complaint.title}" ${complaint.citizenRating || 5}/5 stars.`,
+        severity: (complaint.citizenRating || 5) <= 2 ? 'Important' : 'Info',
+        category: 'Feedback',
+        ward: complaint.ward,
+        audience: 'Admin',
+        lat: complaint.lat,
+        lng: complaint.lng,
+        timeLabel: 'Just now',
+        createdAt: nowIso,
+        isResolved: false,
+      });
       saveStore(store);
       res.json({ complaint });
       return;
@@ -1361,25 +1487,48 @@ async function startServer() {
       return;
     }
     const nowIso = new Date().toISOString();
+    const linkedComplaintId =
+      typeof req.body?.complaintId === 'string' && req.body.complaintId.trim()
+        ? clampString(req.body.complaintId, 32)
+        : undefined;
+    const linkedComplaint = linkedComplaintId
+      ? store.complaints.find((c) => c.id === linkedComplaintId)
+      : undefined;
     const task: FieldTask = {
       id: `TSK-${Date.now().toString().slice(-4)}`,
-      complaintId: typeof req.body?.complaintId === 'string' ? clampString(req.body.complaintId, 32) : undefined,
+      complaintId: linkedComplaint ? linkedComplaint.id : undefined,
       title,
-      location: clampString(req.body?.location, 140, `${staff.ward}, Patna`),
-      ward: clampString(req.body?.ward, 40, staff.ward),
+      location: clampString(req.body?.location, 140, linkedComplaint ? `${linkedComplaint.locationName}, ${linkedComplaint.ward}` : `${staff.ward}, Patna`),
+      ward: clampString(req.body?.ward, 40, linkedComplaint ? linkedComplaint.ward : staff.ward),
       assignedToId: staff.id,
       assignedToName: staff.name,
-      priority: VALID_PRIORITIES.has(req.body?.priority) ? req.body.priority : 'High',
+      priority: VALID_PRIORITIES.has(req.body?.priority) ? req.body.priority : linkedComplaint?.priority || 'High',
       status: 'Pending',
       assignedDate: nowIso.slice(0, 10),
       dueText: clampString(req.body?.dueText, 40, 'Due: 4 hrs'),
       distanceKm: Number((Math.random() * 4 + 0.8).toFixed(1)),
-      lat: safeCoord(req.body?.lat, staff.lat, 25.4, 25.8),
-      lng: safeCoord(req.body?.lng, staff.lng, 84.9, 85.4),
+      lat: safeCoord(req.body?.lat, linkedComplaint?.lat ?? staff.lat, 25.4, 25.8),
+      lng: safeCoord(req.body?.lng, linkedComplaint?.lng ?? staff.lng, 84.9, 85.4),
+      beforeImageUrl: linkedComplaint?.beforeImageUrl || linkedComplaint?.imageUrl,
       updatedAt: nowIso,
     };
     store.fieldTasks.unshift(task);
     staff.tasksAssigned += 1;
+    if (linkedComplaint) {
+      linkedComplaint.assignedStaffId = staff.id;
+      linkedComplaint.assignedStaffName = staff.name;
+      if (linkedComplaint.status === 'Submitted' || linkedComplaint.status === 'Under Review') {
+        linkedComplaint.status = 'Assigned';
+      }
+      linkedComplaint.history = linkedComplaint.history || [];
+      linkedComplaint.history.push({
+        status: 'Assigned',
+        note: `Dispatched task ${task.id} to ${staff.name}.`,
+        at: nowIso,
+        by: req.user!.name,
+      });
+      linkedComplaint.updatedAt = nowIso;
+    }
     store.notifications.unshift({
       id: `ALT-FT-${Date.now().toString().slice(-4)}`,
       title: `New Task: ${title}`,
@@ -1495,27 +1644,17 @@ async function startServer() {
       } else if (task.status === 'Work Completed') {
         task.dueText = 'Awaiting Admin Approval';
         linkedComplaint.status = 'Work Completed';
-        const staff = store.fieldStaff.find((s) => s.id === task.assignedToId);
-        if (staff && prevStatus !== 'Work Completed') staff.tasksCompleted += 1;
-        store.notifications.unshift({
-          id: `ALT-AD-${Date.now().toString().slice(-4)}`,
-          title: `Evidence Ready for Review (${linkedComplaint.id})`,
-          message: `${task.assignedToName} marked ${task.title} as Work Completed.`,
-          severity: 'Important',
-          category: 'Verification',
-          ward: task.ward,
-          audience: 'Admin',
-          lat: task.lat,
-          lng: task.lng,
-          timeLabel: 'Just now',
-          createdAt: nowIso,
-          isResolved: false,
-        });
+      } else if (task.status === 'Unable to Complete') {
+        task.dueText = 'Blocker Reported';
+        linkedComplaint.status = 'In Progress';
+      } else if (task.status === 'Rejected' && user.role === 'admin') {
+        task.dueText = 'Rework Required';
+        linkedComplaint.status = 'In Progress';
       } else if (task.status === 'Verified' && user.role === 'admin') {
         task.dueText = 'Verified by Admin';
         linkedComplaint.status = 'Resolved';
         store.notifications.unshift({
-          id: `ALT-VR-${Date.now().toString().slice(-4)}`,
+          id: `ALT-VR-${Date.now().toString().slice(-6)}`,
           title: `Complaint Resolved (${linkedComplaint.id})`,
           message: `Admin verified completion evidence for "${linkedComplaint.title}".`,
           severity: 'Resolved',
@@ -1538,6 +1677,81 @@ async function startServer() {
         by: user.name,
       });
       linkedComplaint.updatedAt = nowIso;
+    } else if (task.status === 'Work Completed') {
+      task.dueText = 'Awaiting Admin Approval';
+    } else if (task.status === 'Unable to Complete') {
+      task.dueText = 'Blocker Reported';
+    } else if (task.status === 'Rejected' && user.role === 'admin') {
+      task.dueText = 'Rework Required';
+    } else if (task.status === 'Verified' && user.role === 'admin') {
+      task.dueText = 'Verified by Admin';
+    }
+
+    // Automatic notifications to Admin & assigned Field Worker for both linked & standalone tasks
+    const assignedStaff = store.fieldStaff.find((s) => s.id === task.assignedToId);
+    if (task.status === 'Work Completed' && prevStatus !== 'Work Completed') {
+      if (assignedStaff) assignedStaff.tasksCompleted += 1;
+      store.notifications.unshift({
+        id: `ALT-AD-${Date.now().toString().slice(-6)}`,
+        title: `Evidence Ready for Review (${linkedComplaint ? linkedComplaint.id : task.id})`,
+        message: `${task.assignedToName} marked "${task.title}" as Work Completed.`,
+        severity: 'Important',
+        category: 'Verification',
+        ward: task.ward,
+        audience: 'Admin',
+        lat: task.lat,
+        lng: task.lng,
+        timeLabel: 'Just now',
+        createdAt: nowIso,
+        isResolved: false,
+      });
+    } else if (task.status === 'Unable to Complete' && prevStatus !== 'Unable to Complete') {
+      store.notifications.unshift({
+        id: `ALT-BL-${Date.now().toString().slice(-6)}`,
+        title: `Field Blocker Reported (${task.id})`,
+        message: `${task.assignedToName} reported unable to complete "${task.title}": ${task.notes || 'Needs dispatch support.'}`,
+        severity: 'Important',
+        category: 'Escalation',
+        ward: task.ward,
+        audience: 'Admin',
+        lat: task.lat,
+        lng: task.lng,
+        timeLabel: 'Just now',
+        createdAt: nowIso,
+        isResolved: false,
+      });
+    } else if (task.status === 'Rejected' && user.role === 'admin' && assignedStaff) {
+      store.notifications.unshift({
+        id: `ALT-RJ-${Date.now().toString().slice(-6)}`,
+        title: `Rework Requested (${task.id})`,
+        message: task.adminReviewNote || `Admin requested updated evidence for "${task.title}".`,
+        severity: 'Important',
+        category: 'Task',
+        ward: task.ward,
+        audience: 'Field Team',
+        targetUserId: assignedStaff.userId,
+        lat: task.lat,
+        lng: task.lng,
+        timeLabel: 'Just now',
+        createdAt: nowIso,
+        isResolved: false,
+      });
+    } else if (task.status === 'Verified' && user.role === 'admin' && assignedStaff) {
+      store.notifications.unshift({
+        id: `ALT-VF-${Date.now().toString().slice(-6)}`,
+        title: `Work Verified (${task.id})`,
+        message: `Admin approved and verified your submission for "${task.title}".`,
+        severity: 'Resolved',
+        category: 'Task',
+        ward: task.ward,
+        audience: 'Field Team',
+        targetUserId: assignedStaff.userId,
+        lat: task.lat,
+        lng: task.lng,
+        timeLabel: 'Just now',
+        createdAt: nowIso,
+        isResolved: true,
+      });
     }
 
     appendActivity(store, user.name, `Task ${task.status}: ${task.title}`, task.location, 'field');
@@ -1983,6 +2197,38 @@ async function startServer() {
         res.json({
           reply: 'The Public Transparency Portal displays anonymized ward complaint statistics, public project progress, and completed civic works.',
           quickLink: { label: 'Open Transparency Portal', module: 'transparency' },
+          time,
+        });
+        return;
+      }
+      if (q.includes('feedback') || q.includes('rate') || q.includes('rating')) {
+        res.json({
+          reply: 'Once an administrator verifies and marks your complaint Resolved, open "Feedback & Ratings" to give 1–5 stars, pick quick tags, and share comments.',
+          quickLink: { label: 'Feedback & Ratings', module: 'feedback' },
+          time,
+        });
+        return;
+      }
+      if (q.includes('sla') || q.includes('deadline') || q.includes('time') || q.includes('urgent')) {
+        res.json({
+          reply: 'Priority & SLA targets are assigned automatically: Critical (waterlogging / safety hazards) = 6h, High = 24h, Medium = 48h, Low = 72h. Check live remaining hours in Track Complaint.',
+          quickLink: { label: 'Track Complaint', module: 'track' },
+          time,
+        });
+        return;
+      }
+      if (q.includes('notif') || q.includes('alert') || q.includes('update')) {
+        res.json({
+          reply: 'Open "Notifications" to see your private complaint status updates and public Patna ward civic advisories.',
+          quickLink: { label: 'Notifications', module: 'notifications' },
+          time,
+        });
+        return;
+      }
+      if (q.includes('help') || q.includes('contact') || q.includes('helpline') || q.includes('phone')) {
+        res.json({
+          reply: 'For urgent help call the Citizen Helpline at 1800-123-4567 (9 AM – 9 PM), email support@nagar360.in, or open Help & Support for FAQs and chat.',
+          quickLink: { label: 'Help & Support', module: 'help' },
           time,
         });
         return;

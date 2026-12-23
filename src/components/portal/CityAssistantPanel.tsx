@@ -12,7 +12,10 @@ const PROMPTS_BY_ROLE: Record<UserRole, string[]> = {
   citizen: [
     'How do I report an issue?',
     'Track my complaint status',
+    'How do SLA deadlines work?',
+    'How to rate a resolved issue?',
     'How to reopen a resolved issue?',
+    'Helpline & contact details',
     'Where is the Public Transparency Portal?',
   ],
   field: [

@@ -24,13 +24,14 @@ import {
   YAxis,
 } from 'recharts';
 import { downloadCsv } from '../../lib/export';
-import type { Complaint, WardBoundary } from '../../types';
+import type { Complaint, Department, WardBoundary } from '../../types';
 import { KpiCard } from '../KpiCard';
 import { PatnaMap, type HotspotCircle } from '../PatnaMap';
 
 interface AnalyticsModuleProps {
   complaints: Complaint[];
   wards: WardBoundary[];
+  departments?: Department[];
 }
 
 const DATA_BY_TAB = {
@@ -67,16 +68,48 @@ const DEPT_EFFICIENCY = [
   { name: 'Others', value: 90, color: '#7C3AED' },
 ];
 
-export function AnalyticsModule({ complaints, wards }: AnalyticsModuleProps) {
+export function AnalyticsModule({ complaints, wards, departments = [] }: AnalyticsModuleProps) {
   const [tab, setTab] = useState<'Complaints' | 'Waste' | 'Infrastructure'>('Complaints');
   const [range, setRange] = useState<'7D' | '30D' | '3M' | '1Y'>('30D');
 
   const chartSeries = DATA_BY_TAB[tab];
-  const wardPerf = wards.map((w) => ({
-    ward: `Ward ${w.wardNumber}`,
-    resolved: Math.round(w.population / 80),
-    pending: w.issuesCount * 8,
-  }));
+  const wardPerf = wards.map((w) => {
+    const wc = complaints.filter((c) => c.wardNumber === w.wardNumber);
+    return {
+      ward: `Ward ${w.wardNumber}`,
+      resolved: wc.filter((c) => c.status === 'Resolved').length,
+      pending: wc.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected').length,
+    };
+  });
+
+  const deptColors = ['#2563EB', '#159447', '#F59E0B', '#7C3AED', '#0D9488'];
+  const deptEfficiency =
+    departments.length > 0
+      ? departments.slice(0, 5).map((d, i) => ({
+          name: d.code,
+          value: d.resolvedRate,
+          color: deptColors[i % deptColors.length],
+        }))
+      : DEPT_EFFICIENCY;
+  const avgDeptEff = deptEfficiency.length
+    ? Math.round(deptEfficiency.reduce((s, d) => s + d.value, 0) / deptEfficiency.length)
+    : 0;
+
+  const topIssues = (() => {
+    const total = Math.max(1, complaints.length);
+    const counts = new Map<string, number>();
+    complaints.forEach((c) => counts.set(c.category, (counts.get(c.category) || 0) + 1));
+    const palette = ['bg-blue-600', 'bg-amber-500', 'bg-[#159447]', 'bg-purple-600'];
+    const entries = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4);
+    return entries.map(([label, count], idx) => ({
+      label,
+      count,
+      pct: Math.round((count / total) * 100),
+      color: palette[idx % palette.length],
+    }));
+  })();
 
   const hotspots: HotspotCircle[] = [
     { lat: 25.6184, lng: 85.1435, radius: 520, color: '#DC2626', label: 'High Priority · Gandhi Maidan' },
@@ -203,8 +236,8 @@ export function AnalyticsModule({ complaints, wards }: AnalyticsModuleProps) {
             ))}
           </div>
 
-          <div className="h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[220px] min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
               <LineChart data={chartSeries}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="m" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -259,8 +292,8 @@ export function AnalyticsModule({ complaints, wards }: AnalyticsModuleProps) {
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-12">
         <div className="rounded-2xl border border-[#E8EDF4] bg-white p-4 shadow-sm xl:col-span-3 dark:border-slate-800 dark:bg-[#0D213B]">
           <h3 className="mb-3 font-display text-sm font-bold">Ward Performance</h3>
-          <div className="h-[190px]">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[190px] min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={190}>
               <BarChart data={wardPerf}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="ward" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
@@ -276,21 +309,21 @@ export function AnalyticsModule({ complaints, wards }: AnalyticsModuleProps) {
         <div className="rounded-2xl border border-[#E8EDF4] bg-white p-4 shadow-sm xl:col-span-3 dark:border-slate-800 dark:bg-[#0D213B]">
           <h3 className="mb-3 font-display text-sm font-bold">Department Performance</h3>
           <div className="flex items-center gap-3">
-            <div className="relative h-32 w-32 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="relative h-32 w-32 shrink-0 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={128}>
                 <PieChart>
-                  <Pie data={DEPT_EFFICIENCY} dataKey="value" innerRadius={38} outerRadius={54} strokeWidth={0}>
-                    {DEPT_EFFICIENCY.map((d) => <Cell key={d.name} fill={d.color} />)}
+                  <Pie data={deptEfficiency} dataKey="value" innerRadius={38} outerRadius={54} strokeWidth={0}>
+                    {deptEfficiency.map((d) => <Cell key={d.name} fill={d.color} />)}
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="font-display text-lg font-bold tabular-nums">92%</span>
-                <span className="text-[9px] text-slate-500">Efficiency</span>
+                <span className="font-display text-lg font-bold tabular-nums">{avgDeptEff}%</span>
+                <span className="text-[9px] text-slate-500">Avg Rate</span>
               </div>
             </div>
             <div className="flex-1 space-y-1.5 text-[11px]">
-              {DEPT_EFFICIENCY.map((d) => (
+              {deptEfficiency.map((d) => (
                 <div key={d.name} className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: d.color }} />
@@ -304,24 +337,22 @@ export function AnalyticsModule({ complaints, wards }: AnalyticsModuleProps) {
         </div>
 
         <div className="rounded-2xl border border-[#E8EDF4] bg-white p-4 shadow-sm xl:col-span-3 dark:border-slate-800 dark:bg-[#0D213B]">
-          <h3 className="mb-3 font-display text-sm font-bold">Top Issues</h3>
+          <h3 className="mb-3 font-display text-sm font-bold">Top Issues (Live)</h3>
           <div className="space-y-3 text-xs">
-            {[
-              { label: 'Waterlogging', pct: 34, color: 'bg-blue-600' },
-              { label: 'Road Damage', pct: 28, color: 'bg-amber-500' },
-              { label: 'Garbage Overflow', pct: 22, color: 'bg-[#159447]' },
-              { label: 'Streetlight Fault', pct: 16, color: 'bg-purple-600' },
-            ].map((item, i) => (
+            {topIssues.map((item, i) => (
               <div key={item.label}>
                 <div className="mb-1 flex justify-between font-medium">
-                  <span>{i + 1}. {item.label}</span>
-                  <span className="font-bold tabular-nums">{item.pct}%</span>
+                  <span className="truncate">{i + 1}. {item.label}</span>
+                  <span className="shrink-0 font-bold tabular-nums">{item.count} ({item.pct}%)</span>
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div className={`h-full rounded-full ${item.color}`} style={{ width: `${item.pct * 2.5}%` }} />
+                  <div className={`h-full rounded-full ${item.color}`} style={{ width: `${Math.min(100, item.pct)}%` }} />
                 </div>
               </div>
             ))}
+            {topIssues.length === 0 && (
+              <p className="py-4 text-center text-slate-500">No complaints recorded yet.</p>
+            )}
           </div>
         </div>
 

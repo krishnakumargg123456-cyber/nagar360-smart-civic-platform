@@ -5,10 +5,12 @@ import {
   Bell,
   Building2,
   Camera,
+  Check,
   CheckCircle2,
   ChevronRight,
   Clock,
   Compass,
+  Copy,
   Download,
   Droplets,
   Eye,
@@ -83,7 +85,7 @@ const CITIZEN_CATEGORIES: {
     value: 'Waterlogging',
     label: 'Waterlogging',
     hint: 'Flooded roads & low spots',
-    sla: '12–24h SLA',
+    sla: '6h Critical SLA',
     icon: Droplets,
     accent: 'text-blue-600 bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900',
   },
@@ -91,7 +93,7 @@ const CITIZEN_CATEGORIES: {
     value: 'Road Damage',
     label: 'Road Damage',
     hint: 'Potholes, cracks, broken curb',
-    sla: '24–48h SLA',
+    sla: '24h High SLA',
     icon: Route,
     accent: 'text-amber-600 bg-amber-50 border-amber-200 dark:bg-amber-950/40 dark:border-amber-900',
   },
@@ -99,7 +101,7 @@ const CITIZEN_CATEGORIES: {
     value: 'Drainage Problems',
     label: 'Drainage',
     hint: 'Blocked drains & open slabs',
-    sla: '24h SLA',
+    sla: '24h High SLA',
     icon: AlertTriangle,
     accent: 'text-indigo-600 bg-indigo-50 border-indigo-200 dark:bg-indigo-950/40 dark:border-indigo-900',
   },
@@ -107,7 +109,7 @@ const CITIZEN_CATEGORIES: {
     value: 'Garbage Overflow',
     label: 'Garbage',
     hint: 'Missed pickup or dumping',
-    sla: '12–24h SLA',
+    sla: '24–48h SLA',
     icon: Trash2,
     accent: 'text-[#159447] bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-900',
   },
@@ -123,7 +125,7 @@ const CITIZEN_CATEGORIES: {
     value: 'Public Infrastructure',
     label: 'Infrastructure',
     hint: 'Parks, benches, public assets',
-    sla: '48–72h SLA',
+    sla: '48h SLA',
     icon: Wrench,
     accent: 'text-slate-700 bg-slate-100 border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200',
   },
@@ -138,11 +140,11 @@ const CITIZEN_CATEGORIES: {
 ];
 
 const WARD_OPTIONS = [
-  { number: 1, label: 'Ward 1 · Gandhi Maidan' },
-  { number: 9, label: 'Ward 9 · Fraser Road' },
-  { number: 12, label: 'Ward 12 · East Boring Road' },
-  { number: 14, label: 'Ward 14 · Kankarbagh' },
-  { number: 18, label: 'Ward 18 · Bailey Road' },
+  { number: 1, label: 'Ward 1 · Gandhi Maidan', lat: 25.6194, lng: 85.1445 },
+  { number: 9, label: 'Ward 9 · Fraser Road', lat: 25.6085, lng: 85.1369 },
+  { number: 12, label: 'Ward 12 · East Boring Road', lat: 25.6152, lng: 85.1188 },
+  { number: 14, label: 'Ward 14 · Kankarbagh', lat: 25.5978, lng: 85.1578 },
+  { number: 18, label: 'Ward 18 · Bailey Road', lat: 25.6079, lng: 85.0985 },
 ];
 
 const TRACK_STEPS = [
@@ -265,13 +267,16 @@ export function CitizenDashboard({
     return m ? Number(m[0]) : 14;
   });
   const [address, setAddress] = useState(user.address || '');
-  const [coords, setCoords] = useState<{ lat: number; lng: number }>({
-    lat: 25.6093,
-    lng: 85.1376,
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>(() => {
+    const m = user.ward?.match(/\d+/);
+    const num = m ? Number(m[0]) : 14;
+    const match = WARD_OPTIONS.find((w) => w.number === num) || WARD_OPTIONS[3];
+    return { lat: match.lat, lng: match.lng };
   });
-  const [gpsStatus, setGpsStatus] = useState<'default' | 'device' | 'denied'>('default');
+  const [gpsStatus, setGpsStatus] = useState<'default' | 'device' | 'pinned' | 'denied'>('default');
   const [photoPreview, setPhotoPreview] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // My Complaints filters
   const [statusTab, setStatusTab] = useState<'all' | 'pending' | 'active' | 'resolved'>('all');
@@ -333,6 +338,7 @@ export function CitizenDashboard({
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setToast({ type: 'err', text: 'Please upload a PNG, JPG, or WEBP image.' });
@@ -345,6 +351,27 @@ export function CitizenDashboard({
     const reader = new FileReader();
     reader.onload = () => setPhotoPreview(String(reader.result));
     reader.readAsDataURL(file);
+  };
+
+  const handleCopyId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1800);
+    } catch {
+      setToast({ type: 'ok', text: `Complaint ID: ${id}` });
+    }
+  };
+
+  const handleWardSelectChange = (nextWardNum: number) => {
+    setWardNumber(nextWardNum);
+    if (gpsStatus !== 'device') {
+      const wardMeta = WARD_OPTIONS.find((w) => w.number === nextWardNum);
+      if (wardMeta) {
+        setCoords({ lat: wardMeta.lat, lng: wardMeta.lng });
+        setGpsStatus('default');
+      }
+    }
   };
 
   const handleCaptureGps = () => {
@@ -469,7 +496,7 @@ export function CitizenDashboard({
   const handleExportMyCsv = () => {
     downloadCsv(
       'my-nagar360-complaints.csv',
-      ['Complaint ID', 'Title', 'Category', 'Ward', 'Location', 'Priority', 'Status', 'Department', 'Submitted Date'],
+      ['Complaint ID', 'Title', 'Category', 'Ward', 'Location', 'Priority', 'Status', 'Department', 'SLA Hours', 'My Rating', 'Submitted Date'],
       complaints.map((c) => [
         c.id,
         c.title,
@@ -479,6 +506,8 @@ export function CitizenDashboard({
         c.priority,
         c.status,
         c.department,
+        c.slaHours ?? '',
+        c.citizenRating ?? '',
         new Date(c.createdAt).toLocaleDateString(),
       ])
     );
@@ -538,46 +567,111 @@ export function CitizenDashboard({
     });
   }, [complaints, searchQuery, statusTab, catFilter]);
 
-  const trackedComplaint =
-    complaints.find((c) => c.id.toLowerCase() === trackQuery.trim().toLowerCase()) ||
-    selectedComplaint ||
-    complaints[0] ||
-    null;
+  const trimmedTrackQuery = trackQuery.trim().toLowerCase();
+  const trackedComplaint = trimmedTrackQuery
+    ? complaints.find((c) => c.id.toLowerCase() === trimmedTrackQuery) || null
+    : selectedComplaint
+    ? complaints.find((c) => c.id === selectedComplaint.id) || complaints[0] || null
+    : complaints[0] || null;
 
   const activeLocation =
     PATNA_LOCATIONS.find((l) => l.name === selectedCity) || PATNA_LOCATIONS[0];
 
-  const filteredPublicIssues = publicIssues.filter((p) => {
-    if (mapCategory !== 'All' && p.category !== mapCategory) return false;
-    if (mapActiveOnly && p.status === 'Resolved') return false;
+  const filteredPublicIssues = useMemo(() => {
     const q = (mapSearch || searchQuery).trim().toLowerCase();
-    return (
-      !q ||
-      p.title.toLowerCase().includes(q) ||
-      p.category.toLowerCase().includes(q) ||
-      p.ward.toLowerCase().includes(q) ||
-      p.locationName.toLowerCase().includes(q)
-    );
-  });
+    return publicIssues.filter((p) => {
+      if (mapCategory !== 'All' && p.category !== mapCategory) return false;
+      if (mapActiveOnly && p.status === 'Resolved') return false;
+      return (
+        !q ||
+        p.title.toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q) ||
+        p.ward.toLowerCase().includes(q) ||
+        p.locationName.toLowerCase().includes(q)
+      );
+    });
+  }, [publicIssues, mapCategory, mapActiveOnly, mapSearch, searchQuery]);
 
-  const publicMapMarkers: MapMarkerItem[] = filteredPublicIssues.map((p) => ({
-    id: p.id,
-    lat: p.lat,
-    lng: p.lng,
-    title: p.title,
-    subtitle: `${p.ward} · ${p.locationName}`,
-    badge: p.category,
-    meta: p.status,
-    color:
-      p.status === 'Resolved'
-        ? 'green'
-        : p.priority === 'Critical'
-        ? 'red'
-        : p.priority === 'High'
-        ? 'orange'
-        : 'blue',
-    symbol: p.status === 'Resolved' ? '✓' : '!',
-  }));
+  const publicMapMarkers: MapMarkerItem[] = useMemo(
+    () =>
+      filteredPublicIssues.map((p) => ({
+        id: p.id,
+        lat: p.lat,
+        lng: p.lng,
+        title: p.title,
+        subtitle: `${p.ward} · ${p.locationName}`,
+        badge: p.category,
+        meta: p.status,
+        color:
+          p.status === 'Resolved'
+            ? 'green'
+            : p.priority === 'Critical'
+            ? 'red'
+            : p.priority === 'High'
+            ? 'orange'
+            : 'blue',
+        symbol: p.status === 'Resolved' ? '✓' : '!',
+      })),
+    [filteredPublicIssues]
+  );
+
+  const publicHotspots = useMemo(
+    () =>
+      filteredPublicIssues
+        .filter((p) => p.status !== 'Resolved' && (p.priority === 'Critical' || p.priority === 'High'))
+        .map((p) => ({
+          lat: p.lat,
+          lng: p.lng,
+          radius: p.priority === 'Critical' ? 420 : 280,
+          color: p.priority === 'Critical' ? '#DC2626' : '#F59E0B',
+          label: `${p.category} hotspot`,
+        })),
+    [filteredPublicIssues]
+  );
+
+  const reportPinMarkers: MapMarkerItem[] = useMemo(
+    () => [
+      {
+        id: 'report-pin',
+        lat: coords.lat,
+        lng: coords.lng,
+        title: title.trim() || 'Selected Issue Location',
+        subtitle: address.trim() || `Ward ${wardNumber}, Patna`,
+        badge: category,
+        color: 'red',
+        symbol: '!',
+      },
+    ],
+    [coords.lat, coords.lng, title, address, wardNumber, category]
+  );
+
+  const overviewMapMarkers: MapMarkerItem[] = useMemo(() => {
+    const mine: MapMarkerItem[] = complaints.slice(0, 6).map((c) => ({
+      id: `my-${c.id}`,
+      lat: c.lat,
+      lng: c.lng,
+      title: `${c.id}: ${c.title}`,
+      subtitle: `${c.ward} · ${c.status}`,
+      badge: 'My Report',
+      color: c.status === 'Resolved' ? 'green' : c.priority === 'Critical' ? 'red' : 'blue',
+      symbol: c.status === 'Resolved' ? '✓' : '★',
+    }));
+    const mineIds = new Set(complaints.map((c) => c.id));
+    const nearby: MapMarkerItem[] = publicIssues
+      .filter((p) => !mineIds.has(p.id) && p.status !== 'Resolved')
+      .slice(0, 6)
+      .map((p) => ({
+        id: `pub-${p.id}`,
+        lat: p.lat,
+        lng: p.lng,
+        title: p.title,
+        subtitle: `${p.ward} · Public Alert`,
+        badge: p.category,
+        color: p.priority === 'Critical' ? 'red' : 'orange',
+        symbol: '!',
+      }));
+    return [...mine, ...nearby];
+  }, [complaints, publicIssues]);
 
   const resolvedComplaints = complaints.filter((c) => c.status === 'Resolved');
   const pendingReviewsCount = resolvedComplaints.filter((c) => !c.citizenRating).length;
@@ -980,72 +1074,107 @@ export function CitizenDashboard({
           </div>
         </div>
 
-        {/* Pending Feedback Prompt + Latest Advisories */}
+        {/* Pending Feedback Prompt + Neighborhood Map */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div className="rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-sm lg:col-span-8 dark:border-slate-800 dark:bg-[#0D213B]">
-            <div className="mb-3 flex items-center justify-between">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-[#159447]" />
-                <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
-                  Recent Ward Alerts &amp; Updates
-                </h2>
+                <MapIcon className="h-4 w-4 text-[#159447]" />
+                <div>
+                  <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
+                    My Neighborhood Map — Patna
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Your submitted reports (★) and active public ward issues
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => onSelectModule('notifications')}
+                onClick={() => onSelectModule('public-map')}
                 className="text-xs font-semibold text-[#159447] hover:underline"
               >
-                All Alerts →
+                Full GIS Map →
               </button>
             </div>
-            {notifications.length === 0 ? (
-              <p className="rounded-xl bg-[#F5F8FC] p-4 text-xs text-slate-500 dark:bg-slate-900">
-                No recent civic advisories for your ward.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {notifications.slice(0, 2).map((n) => (
-                  <div
-                    key={n.id}
-                    className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900/60"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-bold text-[#071B35] dark:text-white">
-                        {n.title}
-                      </span>
-                      <span className="shrink-0 text-[10px] text-slate-400">{n.timeLabel}</span>
-                    </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-slate-600 dark:text-slate-300">
-                      {n.message}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            )}
+            <PatnaMap
+              center={myWardInfo?.center || [activeLocation.lat, activeLocation.lng]}
+              zoom={13}
+              markers={overviewMapMarkers}
+              wards={wards}
+              showWards
+              heightClass="h-[220px]"
+            />
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-xs lg:col-span-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
-            <div>
-              <div className="flex items-center gap-2 text-[#159447]">
-                <Star className="h-4 w-4 fill-current" />
-                <h2 className="font-display text-sm font-bold">Resolution Feedback</h2>
+          <div className="space-y-4 lg:col-span-4">
+            <div className="rounded-2xl border border-[#E8EDF4] bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0D213B]">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-[#159447]" />
+                  <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
+                    Ward Alerts
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectModule('notifications')}
+                  className="text-xs font-semibold text-[#159447] hover:underline"
+                >
+                  All →
+                </button>
               </div>
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
-                {pendingReviewsCount > 0
-                  ? `You have ${pendingReviewsCount} resolved report${
-                      pendingReviewsCount === 1 ? '' : 's'
-                    } ready for your rating and feedback.`
-                  : 'Once your reports are resolved and verified, share a quick rating here to improve Patna civic response.'}
-              </p>
+              {notifications.length === 0 ? (
+                <p className="rounded-xl bg-[#F5F8FC] p-3.5 text-xs text-slate-500 dark:bg-slate-900">
+                  No recent civic advisories for your ward.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {notifications.slice(0, 2).map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => onSelectModule('notifications')}
+                      className="w-full rounded-xl border border-slate-100 bg-[#F8FAFC] p-3 text-left text-xs transition-colors hover:border-[#159447]/40 dark:border-slate-800 dark:bg-slate-900/60"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-bold text-[#071B35] dark:text-white">
+                          {n.title}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-slate-400">{n.timeLabel}</span>
+                      </div>
+                      <p className="mt-1 line-clamp-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        {n.message}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => onSelectModule('feedback')}
-              className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#159447] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#117a3a]"
-            >
-              {pendingReviewsCount > 0 ? 'Rate Now' : 'View Feedback'}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+
+            <div className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+              <div>
+                <div className="flex items-center gap-2 text-[#159447]">
+                  <Star className="h-4 w-4 fill-current" />
+                  <h2 className="font-display text-sm font-bold">Resolution Feedback</h2>
+                </div>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-slate-700 dark:text-slate-200">
+                  {pendingReviewsCount > 0
+                    ? `${pendingReviewsCount} resolved report${
+                        pendingReviewsCount === 1 ? '' : 's'
+                      } ready for your rating.`
+                    : 'Rate completed works to help improve Patna civic response.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectModule('feedback')}
+                className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#159447] px-4 py-2 text-xs font-bold text-white hover:bg-[#117a3a]"
+              >
+                {pendingReviewsCount > 0 ? 'Rate Now' : 'View Feedback'}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1134,7 +1263,7 @@ export function CitizenDashboard({
                   </label>
                   <select
                     value={wardNumber}
-                    onChange={(e) => setWardNumber(Number(e.target.value))}
+                    onChange={(e) => handleWardSelectChange(Number(e.target.value))}
                     className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-sm text-[#071B35] focus:border-[#159447] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   >
                     {WARD_OPTIONS.map((w) => (
@@ -1193,11 +1322,36 @@ export function CitizenDashboard({
                     {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}{' '}
                     {gpsStatus === 'device'
                       ? '(Device GPS)'
+                      : gpsStatus === 'pinned'
+                      ? '(Map Pin)'
                       : gpsStatus === 'denied'
                       ? '(Default Ward)'
                       : '(Ward Center)'}
                   </p>
                 </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="font-bold text-[#263445] dark:text-slate-200">
+                    Drop Exact Location Pin on Map (Click Anywhere)
+                  </label>
+                  <span className="text-[10.5px] font-semibold text-[#159447]">
+                    Interactive Patna GIS
+                  </span>
+                </div>
+                <PatnaMap
+                  center={[coords.lat, coords.lng]}
+                  zoom={14}
+                  markers={reportPinMarkers}
+                  wards={wards}
+                  showWards
+                  heightClass="h-[220px]"
+                  onMapClick={(lat, lng) => {
+                    setCoords({ lat, lng });
+                    setGpsStatus('pinned');
+                  }}
+                />
               </div>
 
               <div>
@@ -1415,7 +1569,19 @@ export function CitizenDashboard({
 
           {filteredMyComplaints.length === 0 ? (
             <div className="mt-5 rounded-xl bg-[#F5F8FC] p-10 text-center text-xs text-slate-500 dark:bg-slate-900">
-              No complaints match your selected filters.
+              <p>No complaints match your selected filters.</p>
+              {(statusTab !== 'all' || catFilter !== 'All') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusTab('all');
+                    setCatFilter('All');
+                  }}
+                  className="mt-3 rounded-lg bg-[#159447] px-3.5 py-1.5 font-semibold text-white hover:bg-[#117a3a]"
+                >
+                  Clear Filters
+                </button>
+              )}
             </div>
           ) : (
             <>
@@ -1448,8 +1614,13 @@ export function CitizenDashboard({
                                 <CatIcon className="h-3.5 w-3.5" />
                               </div>
                               <div className="min-w-0">
-                                <p className="font-mono text-[10.5px] font-bold text-[#159447]">
+                                <p className="flex items-center gap-1.5 font-mono text-[10.5px] font-bold text-[#159447]">
                                   {c.id}
+                                  {c.duplicateOfId && (
+                                    <span className="rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[9px] font-semibold text-amber-800">
+                                      Linked
+                                    </span>
+                                  )}
                                 </p>
                                 <p className="truncate font-bold text-[#071B35] dark:text-white">
                                   {c.title}
@@ -1500,13 +1671,22 @@ export function CitizenDashboard({
                                 Track
                               </button>
                               {c.status === 'Resolved' && (
-                                <button
-                                  type="button"
-                                  onClick={() => onSelectModule('feedback')}
-                                  className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-semibold text-[#159447] hover:bg-emerald-100"
-                                >
-                                  Rate
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectModule('feedback')}
+                                    className="rounded-lg bg-emerald-50 px-2.5 py-1.5 font-semibold text-[#159447] hover:bg-emerald-100"
+                                  >
+                                    Rate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectModule('reopen')}
+                                    className="rounded-lg bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-700 hover:bg-amber-100"
+                                  >
+                                    Reopen
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>
@@ -1651,8 +1831,31 @@ export function CitizenDashboard({
 
           {!trackedComplaint ? (
             <div className="mt-6 rounded-xl bg-[#F5F8FC] p-10 text-center text-xs text-slate-500 dark:bg-slate-900">
-              No matching complaint found for your account. Submit a new issue to receive a
-              tracking ID.
+              <p>
+                {trimmedTrackQuery
+                  ? `No complaint found with ID "${trackQuery.trim()}" in your account.`
+                  : 'No complaints found in your account yet. Submit a new issue to receive a tracking ID.'}
+              </p>
+              {complaints.length > 0 && trimmedTrackQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrackQuery(complaints[0].id);
+                    setSelectedComplaint(complaints[0]);
+                  }}
+                  className="mt-3 rounded-lg bg-[#071B35] px-4 py-1.5 font-semibold text-white hover:bg-[#159447]"
+                >
+                  View Latest ({complaints[0].id})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onSelectModule('report')}
+                  className="mt-3 rounded-lg bg-[#159447] px-4 py-1.5 font-semibold text-white hover:bg-[#117a3a]"
+                >
+                  Report an Issue
+                </button>
+              )}
             </div>
           ) : (
             <div className="mt-6 space-y-6">
@@ -1667,8 +1870,20 @@ export function CitizenDashboard({
                 </p>
               </div>
 
-              {/* Connected 5-Step Progress Timeline */}
-              <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-5 dark:border-slate-800 dark:bg-slate-900">
+              {/* Rejected Banner or Connected 5-Step Progress Timeline */}
+              {trackedComplaint.status === 'Rejected' ? (
+                <div className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-600" />
+                  <div>
+                    <p className="text-sm font-bold">Complaint Marked Rejected</p>
+                    <p className="mt-1 leading-relaxed">
+                      {trackedComplaint.resolutionNotes ||
+                        'This report could not be processed. Please review the activity history below or submit a new report with clearer details and photo evidence.'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-slate-100 bg-[#F8FAFC] p-5 dark:border-slate-800 dark:bg-slate-900">
                 <div className="relative grid grid-cols-5 gap-2">
                   <div className="pointer-events-none absolute top-5 right-[10%] left-[10%] h-0.5 bg-slate-200 dark:bg-slate-700" />
                   <div
@@ -1703,15 +1918,26 @@ export function CitizenDashboard({
                   })}
                 </div>
               </div>
+              )}
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 {/* Details & Evidence */}
                 <div className="space-y-4 lg:col-span-7">
                   <div className="rounded-2xl border border-slate-100 p-5 dark:border-slate-800">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-[#159447]">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyId(trackedComplaint.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-[#159447] hover:bg-emerald-100"
+                        title="Copy Complaint ID"
+                      >
                         {trackedComplaint.id}
-                      </span>
+                        {copiedId === trackedComplaint.id ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {trackedSla && (
                           <span
@@ -1858,37 +2084,61 @@ export function CitizenDashboard({
                   )}
                 </div>
 
-                {/* Activity Updates Timeline */}
-                <div className="rounded-2xl border border-slate-100 p-5 lg:col-span-5 dark:border-slate-800">
-                  <h3 className="mb-4 text-xs font-bold text-[#071B35] dark:text-white">
-                    Activity &amp; Status History
-                  </h3>
-                  <div className="space-y-4">
-                    {(trackedComplaint.history && trackedComplaint.history.length > 0
-                      ? [...trackedComplaint.history].reverse()
-                      : [
-                          {
-                            status: trackedComplaint.status,
-                            note: 'Complaint recorded in NAGAR360.',
-                            at: trackedComplaint.updatedAt,
-                            by: 'System',
-                          },
-                        ]
-                    ).map((h, i) => (
-                      <div key={`${h.at}-${i}`} className="relative flex gap-3 text-xs">
-                        <div className="flex flex-col items-center">
-                          <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[#159447] ring-4 ring-emerald-100 dark:ring-emerald-950" />
-                          <span className="mt-1 w-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                {/* Activity Updates Timeline + Mini Location Map */}
+                <div className="space-y-4 lg:col-span-5">
+                  <div className="no-print rounded-2xl border border-slate-100 p-4 dark:border-slate-800">
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#071B35] dark:text-white">
+                      <MapPin className="h-3.5 w-3.5 text-[#159447]" /> Reported Location
+                    </p>
+                    <PatnaMap
+                      center={[trackedComplaint.lat, trackedComplaint.lng]}
+                      zoom={15}
+                      markers={[
+                        {
+                          id: trackedComplaint.id,
+                          lat: trackedComplaint.lat,
+                          lng: trackedComplaint.lng,
+                          title: trackedComplaint.title,
+                          subtitle: trackedComplaint.locationName,
+                          badge: trackedComplaint.status,
+                          color: trackedComplaint.status === 'Resolved' ? 'green' : 'red',
+                          symbol: trackedComplaint.status === 'Resolved' ? '✓' : '!',
+                        },
+                      ]}
+                      heightClass="h-[180px]"
+                    />
+                  </div>
+                  <div className="rounded-2xl border border-slate-100 p-5 dark:border-slate-800">
+                    <h3 className="mb-4 text-xs font-bold text-[#071B35] dark:text-white">
+                      Activity &amp; Status History
+                    </h3>
+                    <div className="space-y-4">
+                      {(trackedComplaint.history && trackedComplaint.history.length > 0
+                        ? [...trackedComplaint.history].reverse()
+                        : [
+                            {
+                              status: trackedComplaint.status,
+                              note: 'Complaint recorded in NAGAR360.',
+                              at: trackedComplaint.updatedAt,
+                              by: 'System',
+                            },
+                          ]
+                      ).map((h, i) => (
+                        <div key={`${h.at}-${i}`} className="relative flex gap-3 text-xs">
+                          <div className="flex flex-col items-center">
+                            <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-[#159447] ring-4 ring-emerald-100 dark:ring-emerald-950" />
+                            <span className="mt-1 w-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                          </div>
+                          <div className="pb-2">
+                            <p className="font-bold text-[#071B35] dark:text-white">{h.status}</p>
+                            <p className="mt-0.5 text-slate-600 dark:text-slate-300">{h.note}</p>
+                            <p className="mt-1 text-[10px] text-slate-400">
+                              {new Date(h.at).toLocaleString()} · {h.by}
+                            </p>
+                          </div>
                         </div>
-                        <div className="pb-2">
-                          <p className="font-bold text-[#071B35] dark:text-white">{h.status}</p>
-                          <p className="mt-0.5 text-slate-600 dark:text-slate-300">{h.note}</p>
-                          <p className="mt-1 text-[10px] text-slate-400">
-                            {new Date(h.at).toLocaleString()} · {h.by}
-                          </p>
-                        </div>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1903,11 +2153,18 @@ export function CitizenDashboard({
   // 5. COMPLAINT HISTORY & REOPENING
   // -------------------------------------------------------------------------
   if (activeModule === 'reopen') {
+    const rq = searchQuery.trim().toLowerCase();
     const reopenList = complaints.filter((c) => {
-      if (reopenFilter === 'resolved') return c.status === 'Resolved';
-      if (reopenFilter === 'pending-reopen')
-        return c.reopenRequested && c.reopenDecision === 'Pending';
-      return true;
+      if (reopenFilter === 'resolved' && c.status !== 'Resolved') return false;
+      if (reopenFilter === 'pending-reopen' && !(c.reopenRequested && c.reopenDecision === 'Pending')) {
+        return false;
+      }
+      return (
+        !rq ||
+        c.id.toLowerCase().includes(rq) ||
+        c.title.toLowerCase().includes(rq) ||
+        c.ward.toLowerCase().includes(rq)
+      );
     });
     return (
       <div className="space-y-5">
@@ -2007,6 +2264,11 @@ export function CitizenDashboard({
                                 Previous reopening request was rejected by Admin.
                               </p>
                             )}
+                            {c.reopenDecision === 'Approved' && (
+                              <p className="text-[11px] font-semibold text-[#159447]">
+                                Previous reopening request was approved by Admin.
+                              </p>
+                            )}
                             <label className="block text-[11px] font-bold text-[#263445] dark:text-slate-200">
                               Issue not fixed properly? Request reopening:
                             </label>
@@ -2084,8 +2346,18 @@ export function CitizenDashboard({
                   value={mapSearch}
                   onChange={(e) => setMapSearch(e.target.value)}
                   placeholder="Search area or issue..."
-                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] py-1.5 pr-3 pl-8 text-xs focus:border-[#159447] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] py-1.5 pr-7 pl-8 text-xs focus:border-[#159447] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                 />
+                {mapSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMapSearch('')}
+                    aria-label="Clear map search"
+                    className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-[#071B35]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -2138,15 +2410,7 @@ export function CitizenDashboard({
             markers={publicMapMarkers}
             wards={wards}
             showWards
-            hotspots={filteredPublicIssues
-              .filter((p) => p.status !== 'Resolved' && (p.priority === 'Critical' || p.priority === 'High'))
-              .map((p) => ({
-                lat: p.lat,
-                lng: p.lng,
-                radius: p.priority === 'Critical' ? 420 : 280,
-                color: p.priority === 'Critical' ? '#DC2626' : '#F59E0B',
-                label: `${p.category} hotspot`,
-              }))}
+            hotspots={publicHotspots}
             heightClass="h-[460px]"
           />
 
@@ -2159,6 +2423,15 @@ export function CitizenDashboard({
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#159447]" />Resolved</span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              {mapFocus && (
+                <button
+                  type="button"
+                  onClick={() => setMapFocus(null)}
+                  className="rounded-lg bg-[#071B35] px-2.5 py-1 font-semibold text-white hover:bg-[#159447]"
+                >
+                  All Patna
+                </button>
+              )}
               {wards.map((w) => (
                 <button
                   key={w.wardNumber}
@@ -2198,20 +2471,26 @@ export function CitizenDashboard({
             </div>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {(['All', 'Critical', 'Important', 'Info', 'Resolved'] as const).map((sev) => (
-              <button
-                key={sev}
-                type="button"
-                onClick={() => setNotifFilter(sev)}
-                className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                  notifFilter === sev
-                    ? 'bg-[#071B35] text-white dark:bg-[#159447]'
-                    : 'bg-[#F5F8FC] text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                }`}
-              >
-                {sev}
-              </button>
-            ))}
+            {(['All', 'Critical', 'Important', 'Info', 'Resolved'] as const).map((sev) => {
+              const count =
+                sev === 'All'
+                  ? notifications.length
+                  : notifications.filter((n) => n.severity === sev).length;
+              return (
+                <button
+                  key={sev}
+                  type="button"
+                  onClick={() => setNotifFilter(sev)}
+                  className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                    notifFilter === sev
+                      ? 'bg-[#071B35] text-white dark:bg-[#159447]'
+                      : 'bg-[#F5F8FC] text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {sev} ({count})
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -2221,36 +2500,58 @@ export function CitizenDashboard({
               No notifications in this category right now.
             </p>
           ) : (
-            filteredNotifs.map((n) => (
-              <div
-                key={n.id}
-                className={`rounded-xl border p-4 text-xs ${
-                  n.severity === 'Critical'
-                    ? 'border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/20'
-                    : n.severity === 'Important'
-                    ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/20'
-                    : n.severity === 'Resolved'
-                    ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/20'
-                    : 'border-slate-100 bg-[#F8FAFC] dark:border-slate-800 dark:bg-slate-900/60'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-[#071B35] dark:bg-slate-800 dark:text-slate-200">
-                      {n.severity}
-                    </span>
-                    <span className="font-bold text-[#071B35] dark:text-white">{n.title}</span>
+            filteredNotifs.map((n) => {
+              const idMatch = n.title.match(/NGR-\d{4}-\d+/);
+              const linkedComplaintId = idMatch
+                ? complaints.find((c) => c.id === idMatch[0])?.id
+                : undefined;
+              return (
+                <div
+                  key={n.id}
+                  className={`rounded-xl border p-4 text-xs ${
+                    n.severity === 'Critical'
+                      ? 'border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/20'
+                      : n.severity === 'Important'
+                      ? 'border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/20'
+                      : n.severity === 'Resolved'
+                      ? 'border-emerald-200 bg-emerald-50/70 dark:border-emerald-900/50 dark:bg-emerald-950/20'
+                      : 'border-slate-100 bg-[#F8FAFC] dark:border-slate-800 dark:bg-slate-900/60'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold text-[#071B35] dark:bg-slate-800 dark:text-slate-200">
+                        {n.severity}
+                      </span>
+                      <span className="font-bold text-[#071B35] dark:text-white">{n.title}</span>
+                    </div>
+                    <span className="text-[10.5px] text-slate-500">{n.timeLabel}</span>
                   </div>
-                  <span className="text-[10.5px] text-slate-500">{n.timeLabel}</span>
+                  <p className="mt-1.5 leading-relaxed text-slate-700 dark:text-slate-300">
+                    {n.message}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[10.5px] font-semibold text-[#159447]">
+                      {n.ward} · {n.category}
+                    </p>
+                    {linkedComplaintId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const found = complaints.find((c) => c.id === linkedComplaintId) || null;
+                          setSelectedComplaint(found);
+                          setTrackQuery(linkedComplaintId);
+                          onSelectModule('track');
+                        }}
+                        className="rounded-lg bg-[#071B35] px-2.5 py-1 text-[10.5px] font-semibold text-white hover:bg-[#159447]"
+                      >
+                        Track {linkedComplaintId} →
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <p className="mt-1.5 leading-relaxed text-slate-700 dark:text-slate-300">
-                  {n.message}
-                </p>
-                <p className="mt-1.5 text-[10.5px] font-semibold text-[#159447]">
-                  {n.ward} · {n.category}
-                </p>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
@@ -2354,22 +2655,41 @@ export function CitizenDashboard({
                       </span>
                     </div>
 
+                    {c.afterImageUrl && (
+                      <div className="mt-3 overflow-hidden rounded-xl border border-emerald-200/70">
+                        <img
+                          src={c.afterImageUrl}
+                          alt="Verified resolution evidence"
+                          className="h-28 w-full object-cover"
+                        />
+                      </div>
+                    )}
+
                     <div className="mt-3 flex flex-wrap gap-1.5">
-                      {QUICK_FEEDBACK_TAGS.map((tag) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() =>
-                            setFeedbackNotes({
-                              ...feedbackNotes,
-                              [c.id]: currentNote ? `${currentNote} · ${tag}` : tag,
-                            })
-                          }
-                          className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-medium text-slate-600 hover:border-[#159447] hover:text-[#159447] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                        >
-                          + {tag}
-                        </button>
-                      ))}
+                      {QUICK_FEEDBACK_TAGS.map((tag) => {
+                        const isAdded = currentNote.toLowerCase().includes(tag.toLowerCase());
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => {
+                              if (isAdded) return;
+                              setFeedbackNotes({
+                                ...feedbackNotes,
+                                [c.id]: currentNote.trim() ? `${currentNote.trim()} · ${tag}` : tag,
+                              });
+                            }}
+                            className={`rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors ${
+                              isAdded
+                                ? 'border-[#159447] bg-emerald-50 text-[#159447]'
+                                : 'border-slate-200 bg-white text-slate-600 hover:border-[#159447] hover:text-[#159447] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                            }`}
+                          >
+                            {isAdded ? '✓ ' : '+ '}
+                            {tag}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     <textarea

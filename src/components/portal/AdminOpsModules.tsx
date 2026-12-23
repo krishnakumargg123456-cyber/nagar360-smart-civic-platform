@@ -16,7 +16,7 @@ import {
   XCircle,
   ZoomIn,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { downloadCsv, downloadJson } from '../../lib/export';
 import type {
@@ -409,6 +409,15 @@ export function WorkVerificationModule({ tasks, onRefresh }: WorkVerificationMod
   const [busyId, setBusyId] = useState<string | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState<{ label: string; url: string } | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!zoomPhoto) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomPhoto(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomPhoto]);
 
   const pendingQueue = tasks.filter(
     (t) => t.status === 'Work Completed' || t.supervisorStatus === 'Pending Review'
@@ -887,7 +896,7 @@ export function AuditSecurityModule({ activityLogs, loginHistory }: AuditSecurit
               Authentication History
             </h2>
             <div className="flex flex-wrap gap-1 rounded-lg bg-[#F5F8FC] p-0.5 dark:bg-slate-900">
-              {(['All', 'Success', 'Failed', 'Logout'] as const).map((st) => (
+              {(['All', 'Success', 'Failed', 'Logout', 'Demo Session'] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -1018,6 +1027,11 @@ export function TransparencyAdminModule({
   const [note, setNote] = useState(settings.transparencyNote || NOTICE_PRESETS[0]);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setEnabled(settings.publicTransparencyEnabled ?? true);
+    setNote(settings.transparencyNote || NOTICE_PRESETS[0]);
+  }, [settings.publicTransparencyEnabled, settings.transparencyNote]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -26,7 +26,7 @@ import {
 import { api } from '../../lib/api';
 import { NAGAR_ASSETS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
-import type { AuthUser, Complaint, FieldStaff, FieldTask } from '../../types';
+import type { AttendanceRecord, AuthUser, Complaint, FieldStaff, FieldTask } from '../../types';
 import { KpiCard } from '../KpiCard';
 import { PatnaMap, type MapMarkerItem } from '../PatnaMap';
 
@@ -35,6 +35,7 @@ interface FieldTeamModuleProps {
   staff: FieldStaff[];
   tasks: FieldTask[];
   complaints?: Complaint[];
+  attendanceHistory?: AttendanceRecord[];
   onRefresh: () => Promise<void>;
 }
 
@@ -45,6 +46,7 @@ export function FieldTeamModule({
   staff,
   tasks,
   complaints = [],
+  attendanceHistory = [],
   onRefresh,
 }: FieldTeamModuleProps) {
   const [selectedStaffId, setSelectedStaffId] = useState<string>(staff[0]?.id || '');
@@ -113,33 +115,36 @@ export function FieldTeamModule({
     });
   }, [tasks, taskFilter, search]);
 
-  const markers: MapMarkerItem[] = [
-    ...staff.map((s) => ({
-      id: s.id,
-      lat: s.lat,
-      lng: s.lng,
-      title: `${s.name} (${s.designation})`,
-      subtitle: `${s.team} · ${s.lastPing}`,
-      badge: s.status,
-      color: 'blue' as const,
-      symbol: s.name[0],
-    })),
-    ...filteredTasks.map((t) => ({
-      id: t.id,
-      lat: t.lat,
-      lng: t.lng,
-      title: t.title,
-      subtitle: `${t.location} · ${t.assignedToName}`,
-      badge: t.status,
-      color:
-        t.status === 'Work Completed' || t.status === 'Verified'
-          ? ('green' as const)
-          : t.priority === 'Critical'
-          ? ('red' as const)
-          : ('orange' as const),
-      symbol: '!',
-    })),
-  ];
+  const markers: MapMarkerItem[] = useMemo(
+    () => [
+      ...staff.map((s) => ({
+        id: s.id,
+        lat: s.lat,
+        lng: s.lng,
+        title: `${s.name} (${s.designation})`,
+        subtitle: `${s.team} · ${s.lastPing}`,
+        badge: s.status,
+        color: 'blue' as const,
+        symbol: s.name[0],
+      })),
+      ...filteredTasks.map((t) => ({
+        id: t.id,
+        lat: t.lat,
+        lng: t.lng,
+        title: t.title,
+        subtitle: `${t.location} · ${t.assignedToName}`,
+        badge: t.status,
+        color:
+          t.status === 'Work Completed' || t.status === 'Verified'
+            ? ('green' as const)
+            : t.priority === 'Critical'
+            ? ('red' as const)
+            : ('orange' as const),
+        symbol: '!',
+      })),
+    ],
+    [staff, filteredTasks]
+  );
 
   const handleAssignTask = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,6 +203,7 @@ export function FieldTeamModule({
 
   const handleEvidenceFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setToast({ type: 'err', text: 'Please select a PNG, JPG, or WEBP image.' });
@@ -440,8 +446,8 @@ export function FieldTeamModule({
           <h3 className="mb-3 font-display text-sm font-bold text-[#071B35] dark:text-white">
             Staff Task Workload
           </h3>
-          <div className="h-[200px]">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[200px] min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={200}>
               <BarChart data={workloadData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
@@ -459,8 +465,8 @@ export function FieldTeamModule({
             Staff Attendance Status
           </h3>
           <div className="flex items-center gap-6">
-            <div className="relative h-36 w-36 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="relative h-36 w-36 shrink-0 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={144}>
                 <PieChart>
                   <Pie data={attendanceDonut} dataKey="value" innerRadius={42} outerRadius={62} strokeWidth={0}>
                     {attendanceDonut.map((d) => <Cell key={d.name} fill={d.color} />)}
@@ -478,6 +484,76 @@ export function FieldTeamModule({
               <div className="flex justify-between"><span>On Leave</span><span className="font-bold text-blue-600 tabular-nums">{metrics.leaveCount}</span></div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Live Field Attendance Check-In / Check-Out Log */}
+      <div className="rounded-2xl border border-[#E8EDF4] bg-white p-4 dark:border-slate-800 dark:bg-[#0D213B]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
+              Live Field Attendance Log
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Automatically recorded whenever any Field Team member checks in or checks out ({attendanceHistory.length} total logs)
+            </p>
+          </div>
+          {attendanceHistory.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                downloadCsv(
+                  `nagar360-attendance-${new Date().toISOString().slice(0, 10)}.csv`,
+                  ['Record ID', 'Staff Name', 'Date', 'Check In', 'Check Out', 'Status'],
+                  attendanceHistory.map((r) => [r.id, r.staffName, r.date, r.checkIn || '', r.checkOut || '', r.status])
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#071B35] hover:bg-[#F8FAFC] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              <Download className="h-3.5 w-3.5" /> Export Attendance CSV
+            </button>
+          )}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-100 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                <th className="py-2 font-semibold">Staff Member</th>
+                <th className="py-2 font-semibold">Date</th>
+                <th className="py-2 font-semibold">Check In</th>
+                <th className="py-2 font-semibold">Check Out</th>
+                <th className="py-2 text-right font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {attendanceHistory.slice(0, 20).map((r) => (
+                <tr key={r.id} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40">
+                  <td className="py-2.5 font-semibold text-[#071B35] dark:text-white">{r.staffName}</td>
+                  <td className="py-2.5 tabular-nums text-slate-600 dark:text-slate-300">{r.date}</td>
+                  <td className="py-2.5 tabular-nums text-[#159447] font-medium">{r.checkIn || '—'}</td>
+                  <td className="py-2.5 tabular-nums text-slate-600 dark:text-slate-300">{r.checkOut || 'On Duty'}</td>
+                  <td className="py-2.5 text-right">
+                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                      r.status === 'Present'
+                        ? 'bg-emerald-50 text-[#159447] dark:bg-emerald-950/40 dark:text-emerald-300'
+                        : r.status === 'Absent'
+                        ? 'bg-red-50 text-red-700'
+                        : 'bg-blue-50 text-blue-700'
+                    }`}>
+                      {r.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {attendanceHistory.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-500">
+                    No field attendance records yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

@@ -1,7 +1,15 @@
-import { KeyRound, Mail, MapPin, Phone, Save, Shield, User } from 'lucide-react';
-import { useState } from 'react';
+import { Eye, EyeOff, KeyRound, Mail, MapPin, Phone, Save, Shield, User } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { api, setAuthToken } from '../../lib/api';
 import type { AuthUser } from '../../types';
+
+const CITIZEN_WARD_OPTIONS = [
+  'Ward 1',
+  'Ward 9',
+  'Ward 12',
+  'Ward 14',
+  'Ward 18',
+];
 
 interface ProfileModuleProps {
   user: AuthUser;
@@ -12,21 +20,35 @@ export function ProfileModule({ user, onUserUpdated }: ProfileModuleProps) {
   const [name, setName] = useState(user.name);
   const [phone, setPhone] = useState(user.phone || '');
   const [address, setAddress] = useState(user.address || '');
+  const [ward, setWard] = useState(user.ward || 'Ward 14');
   const [saving, setSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMsg, setPwMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setName(user.name);
+    setPhone(user.phone || '');
+    setAddress(user.address || '');
+    if (user.ward) setWard(user.ward);
+  }, [user.name, user.phone, user.address, user.ward]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setProfileMsg(null);
     try {
-      const res = await api.updateProfile({ name, phone, address });
+      const res = await api.updateProfile({
+        name: name.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        ...(user.role === 'citizen' ? { ward } : {}),
+      });
       if (res.token) setAuthToken(res.token);
       onUserUpdated(res.user);
       setProfileMsg({ type: 'ok', text: 'Profile updated successfully.' });
@@ -177,6 +199,25 @@ export function ProfileModule({ user, onUserUpdated }: ProfileModuleProps) {
             </div>
           </div>
 
+          {user.role === 'citizen' && (
+            <div>
+              <label className="mb-1 block font-semibold text-[#263445] dark:text-slate-200">
+                Patna Ward
+              </label>
+              <select
+                value={ward}
+                onChange={(e) => setWard(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-sm focus:border-[#159447] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              >
+                {CITIZEN_WARD_OPTIONS.map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div>
             <label className="mb-1 block font-semibold text-[#263445] dark:text-slate-200">
               Address
@@ -238,11 +279,21 @@ export function ProfileModule({ user, onUserUpdated }: ProfileModuleProps) {
 
         <form onSubmit={handleChangePassword} className="mt-4 space-y-3.5 text-xs">
           <div>
-            <label className="mb-1 block font-semibold text-[#263445] dark:text-slate-200">
-              Current Password
-            </label>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="font-semibold text-[#263445] dark:text-slate-200">
+                Current Password
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowPasswords(!showPasswords)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#159447] hover:underline"
+              >
+                {showPasswords ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                {showPasswords ? 'Hide' : 'Show'}
+              </button>
+            </div>
             <input
-              type="password"
+              type={showPasswords ? 'text' : 'password'}
               required
               disabled={user.isDemo}
               value={currentPassword}
@@ -255,7 +306,7 @@ export function ProfileModule({ user, onUserUpdated }: ProfileModuleProps) {
               New Password
             </label>
             <input
-              type="password"
+              type={showPasswords ? 'text' : 'password'}
               required
               minLength={6}
               disabled={user.isDemo}
@@ -269,7 +320,7 @@ export function ProfileModule({ user, onUserUpdated }: ProfileModuleProps) {
               Confirm New Password
             </label>
             <input
-              type="password"
+              type={showPasswords ? 'text' : 'password'}
               required
               minLength={6}
               disabled={user.isDemo}

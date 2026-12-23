@@ -13,7 +13,9 @@ import {
   RotateCcw,
   Route,
   ShieldCheck,
+  Star,
   Trash2,
+  UserCheck,
   UserCog,
   Users,
 } from 'lucide-react';
@@ -34,12 +36,14 @@ import { NAGAR_ASSETS, PATNA_LOCATIONS } from '../../lib/assets';
 import type {
   ActivityLog,
   AlertNotification,
+  AttendanceRecord,
   CityProject,
   Complaint,
   DashboardModule,
   Department,
   FieldStaff,
   FieldTask,
+  ManagedUser,
   WardBoundary,
   WasteVehicle,
 } from '../../types';
@@ -51,6 +55,8 @@ interface OverviewModuleProps {
   complaints: Complaint[];
   fieldTasks?: FieldTask[];
   fieldStaff?: FieldStaff[];
+  attendanceHistory?: AttendanceRecord[];
+  managedUsers?: ManagedUser[];
   departments?: Department[];
   wasteVehicles?: WasteVehicle[];
   projects?: CityProject[];
@@ -72,6 +78,8 @@ export function OverviewModule({
   complaints,
   fieldTasks = [],
   fieldStaff = [],
+  attendanceHistory = [],
+  managedUsers = [],
   departments = [],
   wasteVehicles = [],
   projects = [],
@@ -112,6 +120,14 @@ export function OverviewModule({
     ).length;
     const resolutionRate = total > 0 ? Math.round((resolved / total) * 100) : 0;
     const unreadAlerts = notifications.filter((n) => !n.isResolved).length;
+    const ratedComplaints = complaints.filter((c) => typeof c.citizenRating === 'number');
+    const avgRating =
+      ratedComplaints.length > 0
+        ? (ratedComplaints.reduce((sum, c) => sum + (c.citizenRating || 0), 0) / ratedComplaints.length).toFixed(1)
+        : null;
+    const citizenUsers = managedUsers.filter((u) => u.role === 'citizen').length;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const checkInsToday = attendanceHistory.filter((a) => a.date === todayStr).length;
 
     return {
       total,
@@ -126,8 +142,12 @@ export function OverviewModule({
       activeVehicles,
       resolutionRate,
       unreadAlerts,
+      ratedCount: ratedComplaints.length,
+      avgRating,
+      citizenUsers,
+      checkInsToday,
     };
-  }, [complaints, fieldTasks, fieldStaff, wasteVehicles, notifications]);
+  }, [complaints, fieldTasks, fieldStaff, wasteVehicles, notifications, managedUsers, attendanceHistory]);
 
   const categoryBreakdown = useMemo(() => {
     const map = new Map<string, { category: string; open: number; resolved: number }>();
@@ -159,45 +179,59 @@ export function OverviewModule({
     return rows.length > 0 ? rows : [{ name: 'No Data', value: 1, color: '#CBD5E1' }];
   }, [metrics]);
 
-  const filteredComplaints = complaints.filter((c) => {
+  const filteredComplaints = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      c.id.toLowerCase().includes(q) ||
-      c.title.toLowerCase().includes(q) ||
-      c.ward.toLowerCase().includes(q) ||
-      c.locationName.toLowerCase().includes(q);
-    if (!matchesSearch) return false;
-    if (mapFilter === 'All Issues') return true;
-    if (mapFilter === 'Waterlogging')
-      return c.category === 'Waterlogging' || c.category === 'Drainage Problems';
-    if (mapFilter === 'Waste') return c.category === 'Garbage Overflow';
-    if (mapFilter === 'Road Damage') return c.category === 'Road Damage';
-    return (
-      c.category === 'Streetlight Failure' ||
-      c.category === 'Public Infrastructure' ||
-      c.category === 'Other Issues'
-    );
-  });
+    return complaints.filter((c) => {
+      const matchesSearch =
+        !q ||
+        c.id.toLowerCase().includes(q) ||
+        c.title.toLowerCase().includes(q) ||
+        c.ward.toLowerCase().includes(q) ||
+        c.locationName.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+      if (mapFilter === 'All Issues') return true;
+      if (mapFilter === 'Waterlogging')
+        return c.category === 'Waterlogging' || c.category === 'Drainage Problems';
+      if (mapFilter === 'Waste') return c.category === 'Garbage Overflow';
+      if (mapFilter === 'Road Damage') return c.category === 'Road Damage';
+      return (
+        c.category === 'Streetlight Failure' ||
+        c.category === 'Public Infrastructure' ||
+        c.category === 'Other Issues'
+      );
+    });
+  }, [complaints, searchQuery, mapFilter]);
 
-  const markers: MapMarkerItem[] = filteredComplaints.map((c) => ({
-    id: c.id,
-    lat: c.lat,
-    lng: c.lng,
-    title: c.title,
-    subtitle: `${c.ward} · ${c.locationName}`,
-    badge: c.priority,
-    meta: c.status,
-    color:
-      c.status === 'Resolved'
-        ? 'green'
-        : c.priority === 'Critical'
-        ? 'red'
-        : c.priority === 'High'
-        ? 'orange'
-        : 'blue',
-    symbol: c.status === 'Resolved' ? '✓' : '!',
-  }));
+  const markers: MapMarkerItem[] = useMemo(
+    () =>
+      filteredComplaints.map((c) => ({
+        id: c.id,
+        lat: c.lat,
+        lng: c.lng,
+        title: c.title,
+        subtitle: `${c.ward} · ${c.locationName}`,
+        badge: c.priority,
+        meta: c.status,
+        color:
+          c.status === 'Resolved'
+            ? 'green'
+            : c.priority === 'Critical'
+            ? 'red'
+            : c.priority === 'High'
+            ? 'orange'
+            : 'blue',
+        symbol: c.status === 'Resolved' ? '✓' : '!',
+      })),
+    [filteredComplaints]
+  );
+
+  const recentFeedback = useMemo(
+    () =>
+      complaints
+        .filter((c) => typeof c.citizenRating === 'number' || c.citizenFeedback)
+        .slice(0, 3),
+    [complaints]
+  );
 
   const priorityQueue = useMemo(() => {
     const score = (c: Complaint) => {
@@ -557,8 +591,8 @@ export function OverviewModule({
               Analytics →
             </button>
           </div>
-          <div className="h-[210px]">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="h-[210px] min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={210}>
               <BarChart data={categoryBreakdown} barGap={4}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                 <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
@@ -581,8 +615,8 @@ export function OverviewModule({
             </p>
           </div>
           <div className="my-2 flex items-center gap-4">
-            <div className="relative h-32 w-32 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="relative h-32 w-32 shrink-0 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={128}>
                 <PieChart>
                   <Pie data={statusDonut} dataKey="value" innerRadius={40} outerRadius={58} strokeWidth={0}>
                     {statusDonut.map((d) => (
@@ -774,6 +808,111 @@ export function OverviewModule({
             {projects.length === 0 && (
               <p className="py-8 text-center text-xs text-slate-500">
                 No municipal projects added yet.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Live Citizen & Field Pulse */}
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="rounded-2xl border border-[#E8EDF4] bg-white p-4 xl:col-span-6 dark:border-slate-800 dark:bg-[#0D213B]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Star className="h-4 w-4 text-amber-500 fill-amber-400" />
+              <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
+                Latest Citizen Ratings &amp; Feedback
+              </h2>
+            </div>
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-[#159447] dark:bg-emerald-950/40 dark:text-emerald-300">
+              {metrics.avgRating ? `★ ${metrics.avgRating} (${metrics.ratedCount})` : 'No ratings yet'}
+            </span>
+          </div>
+          {recentFeedback.length === 0 ? (
+            <p className="rounded-xl bg-[#F8FAFC] p-4 text-xs text-slate-500 dark:bg-slate-900">
+              Citizen ratings and feedback comments automatically appear here once resolved complaints are rated.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {recentFeedback.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onSelectModule('issues')}
+                  className="w-full rounded-xl border border-slate-100 bg-[#F8FAFC] p-3 text-left text-xs transition-colors hover:border-[#159447]/40 dark:border-slate-800 dark:bg-slate-900/60"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold text-[#071B35] dark:text-white">
+                      {c.reportedBy} · <span className="font-mono text-[#159447]">{c.id}</span>
+                    </span>
+                    <span className="shrink-0 font-bold text-amber-500">
+                      {'★'.repeat(c.citizenRating || 0)}
+                    </span>
+                  </div>
+                  <p className="mt-1 line-clamp-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    {c.citizenFeedback || c.title}
+                  </p>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[#E8EDF4] bg-white p-4 xl:col-span-6 dark:border-slate-800 dark:bg-[#0D213B]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-[#159447]" />
+              <h2 className="font-display text-sm font-bold text-[#071B35] dark:text-white">
+                Field Attendance &amp; Citizen Accounts
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectModule('field-team')}
+              className="text-[11px] font-semibold text-[#159447] hover:underline whitespace-nowrap"
+            >
+              Attendance Log →
+            </button>
+          </div>
+          <div className="mb-3 grid grid-cols-3 gap-2.5 text-center text-xs">
+            <div className="rounded-xl bg-[#F5F8FC] p-2.5 dark:bg-slate-900">
+              <p className="font-display text-lg font-bold text-[#071B35] tabular-nums dark:text-white">
+                {metrics.citizenUsers || managedUsers.length}
+              </p>
+              <p className="text-[10.5px] text-slate-500">
+                {metrics.citizenUsers ? 'Registered Citizens' : 'Demo Mode'}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#F5F8FC] p-2.5 dark:bg-slate-900">
+              <p className="font-display text-lg font-bold text-[#159447] tabular-nums">
+                {metrics.checkInsToday}
+              </p>
+              <p className="text-[10.5px] text-slate-500">Check-Ins Today</p>
+            </div>
+            <div className="rounded-xl bg-[#F5F8FC] p-2.5 dark:bg-slate-900">
+              <p className="font-display text-lg font-bold text-blue-600 tabular-nums dark:text-blue-400">
+                {attendanceHistory.length}
+              </p>
+              <p className="text-[10.5px] text-slate-500">Total Logs</p>
+            </div>
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {attendanceHistory.slice(0, 3).map((rec) => (
+              <div
+                key={rec.id}
+                className="flex items-center justify-between rounded-lg bg-[#F8FAFC] px-3 py-2 dark:bg-slate-900/60"
+              >
+                <span className="truncate font-semibold text-[#071B35] dark:text-white">
+                  {rec.staffName}
+                </span>
+                <span className="shrink-0 text-[11px] text-slate-500 tabular-nums">
+                  {rec.date} · In {rec.checkIn || '—'}{rec.checkOut ? ` / Out ${rec.checkOut}` : ''}
+                </span>
+              </div>
+            ))}
+            {attendanceHistory.length === 0 && (
+              <p className="py-2 text-center text-[11px] text-slate-500">
+                No field check-ins recorded yet.
               </p>
             )}
           </div>
