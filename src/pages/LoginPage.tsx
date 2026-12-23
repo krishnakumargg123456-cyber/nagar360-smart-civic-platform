@@ -1142,7 +1142,7 @@ export function LoginPage({
                 </p>
                 <p className="mt-2 text-center text-[11px] text-slate-400">
                   Created by <strong className="text-[#071B35]">Team CipherNova</strong> · Designed by{' '}
-                  <strong className="text-[#071B35]">Krishna &amp; Minakshi</strong>
+                  <strong className="text-[#071B35]">Krishna Kumar Gupta &amp; Minakshi Mishra</strong>
                 </p>
               </div>
             )}

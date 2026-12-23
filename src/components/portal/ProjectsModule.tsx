@@ -26,6 +26,7 @@ import {
 import { api } from '../../lib/api';
 import { DEPARTMENTS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type { AuthUser, CityProject } from '../../types';
 import { KpiCard } from '../KpiCard';
 import { PatnaMap, type MapMarkerItem } from '../PatnaMap';
@@ -45,7 +46,7 @@ const PROJECT_STATUSES: CityProject['status'][] = [
 ];
 
 const DEPT_COLORS = ['#159447', '#2563EB', '#F59E0B', '#7C3AED', '#06B6D4', '#DC2626'];
-const WARDS = Array.from({ length: 18 }, (_, i) => `Ward ${i + 1}`);
+const WARDS = PATNA_WARD_OPTIONS;
 
 function statusBadgeClass(status: CityProject['status']): string {
   switch (status) {
@@ -126,16 +127,20 @@ export function ProjectsModule({ user, projects, onRefresh }: ProjectsModuleProp
     });
   }, [projects, tab, deptFilter, search]);
 
-  const markers: MapMarkerItem[] = filtered.map((p) => ({
-    id: p.id,
-    lat: p.lat,
-    lng: p.lng,
-    title: p.name,
-    subtitle: `${p.department} · ${p.ward} · ₹${p.budgetCr} Cr`,
-    badge: `${p.progress}% · ${p.status}`,
-    color: p.status === 'Delayed' ? 'red' : p.status === 'Upcoming' ? 'orange' : p.status === 'Completed' ? 'blue' : 'green',
-    symbol: 'P',
-  }));
+  const markers: MapMarkerItem[] = useMemo(
+    () =>
+      filtered.map((p) => ({
+        id: p.id,
+        lat: p.lat,
+        lng: p.lng,
+        title: p.name,
+        subtitle: `${p.department} · ${p.ward} · ₹${p.budgetCr} Cr`,
+        badge: `${p.progress}% · ${p.status}`,
+        color: p.status === 'Delayed' ? 'red' : p.status === 'Upcoming' ? 'orange' : p.status === 'Completed' ? 'blue' : 'green',
+        symbol: 'P',
+      })),
+    [filtered]
+  );
 
   const handleAddProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -454,8 +459,8 @@ export function ProjectsModule({ user, projects, onRefresh }: ProjectsModuleProp
           {deptBars.length === 0 ? (
             <p className="py-12 text-center text-xs text-slate-500">No project data available.</p>
           ) : (
-            <div className="h-[190px]">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[190px] min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={190}>
                 <BarChart data={deptBars}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748B' }} axisLine={false} tickLine={false} />
@@ -475,8 +480,8 @@ export function ProjectsModule({ user, projects, onRefresh }: ProjectsModuleProp
             Budget Utilization
           </h3>
           <div className="flex items-center gap-4">
-            <div className="relative h-36 w-36 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="relative h-36 w-36 shrink-0 min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={144}>
                 <PieChart>
                   <Pie
                     data={[
@@ -740,7 +745,9 @@ export function ProjectsModule({ user, projects, onRefresh }: ProjectsModuleProp
                     onChange={(e) => setForm({ ...form, ward: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-[#071B35] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   >
-                    {WARDS.map((w) => <option key={w}>{w}</option>)}
+                    {WARDS.map((w) => (
+                      <option key={w.value} value={w.value}>{w.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>

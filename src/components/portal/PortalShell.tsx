@@ -585,7 +585,7 @@ export function PortalShell({
           <footer className="no-print mt-8 flex flex-col items-center justify-between gap-1 border-t border-slate-200/80 pt-4 text-[11px] text-slate-500 sm:flex-row dark:border-slate-800 dark:text-slate-400">
             <p>
               Created by <strong className="text-[#159447]">Team CipherNova</strong> · Designed by{' '}
-              <strong className="text-[#071B35] dark:text-slate-200">Krishna &amp; Minakshi</strong>
+              <strong className="text-[#071B35] dark:text-slate-200">Krishna Kumar Gupta &amp; Minakshi Mishra</strong>
             </p>
             <p>© 2026 NAGAR360 · Patna Smart Civic Platform</p>
           </footer>

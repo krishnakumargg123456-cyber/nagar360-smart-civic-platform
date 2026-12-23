@@ -1056,8 +1056,8 @@ export function HomePage({
               Created by <span className="font-bold text-[#4ADE80]">Team CipherNova</span>
             </p>
             <p>
-              Designed by <span className="font-semibold text-white">Krishna</span> &amp;{' '}
-              <span className="font-semibold text-white">Minakshi</span>
+              Designed by <span className="font-semibold text-white">Krishna Kumar Gupta</span> &amp;{' '}
+              <span className="font-semibold text-white">Minakshi Mishra</span>
             </p>
           </div>
         </div>
@@ -1106,7 +1106,7 @@ export function HomePage({
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-[#071B35]">
                     <p>
                       Created by <strong className="text-[#159447]">Team CipherNova</strong> · Designed by{' '}
-                      <strong>Krishna &amp; Minakshi</strong>
+                      <strong>Krishna Kumar Gupta &amp; Minakshi Mishra</strong>
                     </p>
                   </div>
                 </div>

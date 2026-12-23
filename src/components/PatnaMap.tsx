@@ -1,5 +1,6 @@
 import L from 'leaflet';
-import { useEffect, useRef } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { WardBoundary } from '../types';
 
 export interface MapMarkerItem {
@@ -64,6 +65,33 @@ function escapeText(str: string): string {
   return div.innerHTML;
 }
 
+const TILE_SOURCES = {
+  streets: [
+    {
+      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      attribution: '&copy; OpenStreetMap contributors',
+      subdomains: 'abc',
+    },
+    {
+      url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      subdomains: 'abcd',
+    },
+  ],
+  satellite: [
+    {
+      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      attribution: 'Tiles &copy; Esri &middot; Patna GIS',
+      subdomains: '',
+    },
+    {
+      url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      attribution: '&copy; OpenStreetMap contributors',
+      subdomains: 'abc',
+    },
+  ],
+} as const;
+
 export function PatnaMap({
   center = [25.6093, 85.1376],
   zoom = 13,
@@ -84,19 +112,27 @@ export function PatnaMap({
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
   const onMarkerClickRef = useRef(onMarkerClick);
   const onMapClickRef = useRef(onMapClick);
+  const lastViewRef = useRef<{ lat: number; lng: number; zoom: number }>({
+    lat: center[0],
+    lng: center[1],
+    zoom,
+  });
+  const [tileFallbackUsed, setTileFallbackUsed] = useState(false);
 
   useEffect(() => {
     onMarkerClickRef.current = onMarkerClick;
     onMapClickRef.current = onMapClick;
   }, [onMarkerClick, onMapClick]);
 
-  // Initialize Leaflet map once
+  // Initialize Leaflet map once with ResizeObserver & double invalidateSize to prevent grey tiles
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
     const container = containerRef.current;
     const map = L.map(container, {
       center,
       zoom,
+      minZoom: 10,
+      maxZoom: 19,
       zoomControl: interactive,
       scrollWheelZoom: interactive,
       dragging: interactive,
@@ -112,6 +148,9 @@ export function PatnaMap({
       }
     });
 
+    const t1 = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
+    const t2 = window.setTimeout(() => map.invalidateSize({ animate: false }), 420);
+
     const resizeObserver =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
@@ -121,6 +160,8 @@ export function PatnaMap({
     resizeObserver?.observe(container);
 
     return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
       resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
@@ -129,33 +170,58 @@ export function PatnaMap({
     };
   }, []);
 
-  // Update center/zoom when props change
+  // Update center/zoom only when actually changed (prevents jitter on live polling)
   useEffect(() => {
     if (!mapRef.current) return;
-    mapRef.current.setView(center, zoom, { animate: true });
+    const [nextLat, nextLng] = center;
+    if (!Number.isFinite(nextLat) || !Number.isFinite(nextLng)) return;
+    const prev = lastViewRef.current;
+    const moved =
+      Math.abs(prev.lat - nextLat) > 0.0001 ||
+      Math.abs(prev.lng - nextLng) > 0.0001 ||
+      prev.zoom !== zoom;
+    if (!moved) return;
+    lastViewRef.current = { lat: nextLat, lng: nextLng, zoom };
+    mapRef.current.setView([nextLat, nextLng], zoom, { animate: true });
   }, [center[0], center[1], zoom]);
 
-  // Swap street / satellite tile layer
+  // Swap street / satellite tile layer with automatic fallback if primary tile host errors
   useEffect(() => {
-    if (!mapRef.current) return;
-    if (tileRef.current) {
-      mapRef.current.removeLayer(tileRef.current);
-    }
-    const tileUrl =
-      styleMode === 'satellite'
-        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-        : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-    const attribution =
-      styleMode === 'satellite'
-        ? 'Tiles &copy; Esri &middot; Patna GIS'
-        : '&copy; OpenStreetMap contributors';
-    tileRef.current = L.tileLayer(tileUrl, {
-      maxZoom: 19,
-      attribution,
-    }).addTo(mapRef.current);
+    const map = mapRef.current;
+    if (!map) return;
+    setTileFallbackUsed(false);
+
+    const sources = TILE_SOURCES[styleMode];
+    let errorCount = 0;
+    let activeIdx = 0;
+
+    const mountTileLayer = (idx: number) => {
+      if (tileRef.current) {
+        map.removeLayer(tileRef.current);
+      }
+      const src = sources[idx];
+      const layer = L.tileLayer(src.url, {
+        maxZoom: 19,
+        ...(src.subdomains ? { subdomains: src.subdomains } : {}),
+        attribution: src.attribution,
+        crossOrigin: true,
+      });
+      layer.on('tileerror', () => {
+        errorCount += 1;
+        if (errorCount >= 4 && activeIdx < sources.length - 1) {
+          activeIdx += 1;
+          setTileFallbackUsed(true);
+          mountTileLayer(activeIdx);
+        }
+      });
+      layer.addTo(map);
+      tileRef.current = layer;
+    };
+
+    mountTileLayer(0);
   }, [styleMode]);
 
-  // Render overlays (wards, routes, hotspots, markers)
+  // Render overlays (all 75 wards, routes, hotspots, markers)
   useEffect(() => {
     const group = layerGroupRef.current;
     if (!group) return;
@@ -163,24 +229,34 @@ export function PatnaMap({
 
     if (showWards && wards.length > 0) {
       wards.forEach((ward) => {
+        const hasIssues = ward.issuesCount > 0;
         const poly = L.polygon(ward.polygon, {
-          color: styleMode === 'satellite' ? '#34D399' : '#159447',
-          weight: 2,
-          fillColor: '#159447',
-          fillOpacity: styleMode === 'satellite' ? 0.14 : 0.08,
-          dashArray: '4 4',
+          color:
+            styleMode === 'satellite'
+              ? hasIssues
+                ? '#FCD34D'
+                : '#34D399'
+              : hasIssues
+              ? '#D97706'
+              : '#159447',
+          weight: hasIssues ? 2 : 1.2,
+          fillColor: hasIssues ? '#F59E0B' : '#159447',
+          fillOpacity: styleMode === 'satellite' ? (hasIssues ? 0.16 : 0.08) : hasIssues ? 0.09 : 0.04,
+          dashArray: hasIssues ? undefined : '3 3',
         });
-        poly.bindTooltip(`Ward ${ward.wardNumber}: ${ward.name} (${ward.issuesCount} issues)`, {
-          sticky: true,
-        });
+        poly.bindTooltip(
+          `Ward ${ward.wardNumber}: ${escapeText(ward.name)} · ${escapeText(ward.zone)} (${ward.issuesCount} open)`,
+          { sticky: true }
+        );
         poly.addTo(group);
       });
     }
 
     if (showRoutes) {
       // Major illustrative Patna collection/drainage corridor polylines
-      const routes: { coords: [number, number][]; color: string }[] = [
+      const routes: { coords: [number, number][]; color: string; label: string }[] = [
         {
+          label: 'Bailey Rd – Gandhi Maidan Primary Corridor',
           coords: [
             [25.6085, 85.0985],
             [25.6119, 85.114],
@@ -190,6 +266,7 @@ export function PatnaMap({
           color: '#159447',
         },
         {
+          label: 'Fraser Rd – Kankarbagh Drainage & Waste Route',
           coords: [
             [25.6085, 85.1369],
             [25.6039, 85.1381],
@@ -199,10 +276,12 @@ export function PatnaMap({
           color: '#2563EB',
         },
         {
+          label: 'JP Ganga Path Arterial Route',
           coords: [
             [25.6238, 85.1412],
             [25.6215, 85.155],
             [25.6148, 85.1825],
+            [25.6012, 85.2248],
           ],
           color: '#F59E0B',
         },
@@ -210,9 +289,11 @@ export function PatnaMap({
       routes.forEach((r) => {
         L.polyline(r.coords, {
           color: r.color,
-          weight: 4,
-          opacity: 0.82,
-        }).addTo(group);
+          weight: 3.5,
+          opacity: 0.85,
+        })
+          .bindTooltip(r.label, { sticky: true })
+          .addTo(group);
       });
     }
 
@@ -222,13 +303,14 @@ export function PatnaMap({
         color: hs.color,
         weight: 1.5,
         fillColor: hs.color,
-        fillOpacity: 0.28,
+        fillOpacity: 0.25,
       })
-        .bindTooltip(hs.label || 'Hotspot Zone')
+        .bindTooltip(escapeText(hs.label || 'Hotspot Zone'))
         .addTo(group);
     });
 
     markers.forEach((m) => {
+      if (!Number.isFinite(m.lat) || !Number.isFinite(m.lng)) return;
       const marker = L.marker([m.lat, m.lng], { icon: createPinIcon(m) });
       const bg = COLOR_HEX[m.color] || '#159447';
       const popupEl = document.createElement('div');
@@ -250,11 +332,33 @@ export function PatnaMap({
     });
   }, [markers, hotspots, wards, showWards, showRoutes, styleMode]);
 
+  const handleResetView = () => {
+    if (!mapRef.current) return;
+    mapRef.current.setView([25.6093, 85.1376], 12, { animate: true });
+  };
+
   return (
     <div
       className={`relative w-full overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800 ${heightClass}`}
     >
       <div ref={containerRef} className="h-full w-full" />
+      {interactive && (
+        <button
+          type="button"
+          onClick={handleResetView}
+          title="Reset view to Patna (All 75 Wards)"
+          aria-label="Reset map view to Patna"
+          className="absolute bottom-3 left-3 z-[400] inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[10.5px] font-semibold text-[#071B35] shadow-sm backdrop-blur-xs transition-colors hover:bg-emerald-50 hover:text-[#159447] dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100"
+        >
+          <RotateCcw className="h-3 w-3" />
+          Patna
+        </button>
+      )}
+      {tileFallbackUsed && (
+        <div className="pointer-events-none absolute top-3 left-12 z-[400] rounded-lg bg-[#071B35]/80 px-2.5 py-1 text-[10px] font-medium text-white backdrop-blur-xs">
+          Backup map tiles active
+        </div>
+      )}
     </div>
   );
 }

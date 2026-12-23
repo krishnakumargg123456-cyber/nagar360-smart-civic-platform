@@ -80,24 +80,28 @@ export function InfrastructureModule({ assets, projects }: InfrastructureModuleP
     });
   }, [assets, layer, statusFilter, search]);
 
-  const markers: MapMarkerItem[] = filteredAssets.map((a) => ({
-    id: a.id,
-    lat: a.lat,
-    lng: a.lng,
-    title: a.name,
-    subtitle: `${a.type} · ${a.ward}`,
-    badge: a.status,
-    meta: a.trafficLevel,
-    color:
-      a.status === 'Out of Service'
-        ? 'red'
-        : a.status === 'Under Maintenance'
-        ? 'orange'
-        : a.type === 'Bridge'
-        ? 'blue'
-        : 'green',
-    symbol: a.type[0],
-  }));
+  const markers: MapMarkerItem[] = useMemo(
+    () =>
+      filteredAssets.map((a) => ({
+        id: a.id,
+        lat: a.lat,
+        lng: a.lng,
+        title: a.name,
+        subtitle: `${a.type} · ${a.ward}`,
+        badge: a.status,
+        meta: a.trafficLevel,
+        color:
+          a.status === 'Out of Service'
+            ? 'red'
+            : a.status === 'Under Maintenance'
+            ? 'orange'
+            : a.type === 'Bridge'
+            ? 'blue'
+            : 'green',
+        symbol: a.type[0],
+      })),
+    [filteredAssets]
+  );
 
   const alertAssets = useMemo(
     () =>
@@ -241,8 +245,8 @@ export function InfrastructureModule({ assets, projects }: InfrastructureModuleP
               Asset Health Mix
             </h3>
             <div className="flex items-center gap-3">
-              <div className="relative h-28 w-28 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="relative h-28 w-28 shrink-0 min-w-0">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={112}>
                   <PieChart>
                     <Pie data={assetDonut} dataKey="value" innerRadius={32} outerRadius={48} strokeWidth={0}>
                       {assetDonut.map((d) => <Cell key={d.name} fill={d.color} />)}
@@ -281,8 +285,8 @@ export function InfrastructureModule({ assets, projects }: InfrastructureModuleP
           {typeBreakdown.length === 0 ? (
             <p className="py-12 text-center text-xs text-slate-500">No infrastructure assets registered.</p>
           ) : (
-            <div className="h-[200px]">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[200px] min-w-0">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={200}>
                 <BarChart data={typeBreakdown}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis dataKey="type" tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />

@@ -13,6 +13,7 @@ import { useMemo, useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { api } from '../../lib/api';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type { AlertNotification, AuthUser } from '../../types';
 import { KpiCard } from '../KpiCard';
 import { PatnaMap, type MapMarkerItem } from '../PatnaMap';
@@ -89,17 +90,21 @@ export function NotificationsModule({ user, notifications, onRefresh }: Notifica
     });
   }, [notifications, tab, audienceFilter, search]);
 
-  const markers: MapMarkerItem[] = filtered.map((n) => ({
-    id: n.id,
-    lat: n.lat,
-    lng: n.lng,
-    title: n.title,
-    subtitle: `${n.ward} · ${n.message}`,
-    badge: n.severity,
-    meta: n.timeLabel,
-    color: n.isResolved ? 'green' : n.severity === 'Critical' ? 'red' : n.severity === 'Important' ? 'orange' : 'blue',
-    symbol: n.isResolved ? '✓' : '!',
-  }));
+  const markers: MapMarkerItem[] = useMemo(
+    () =>
+      filtered.map((n) => ({
+        id: n.id,
+        lat: n.lat,
+        lng: n.lng,
+        title: n.title,
+        subtitle: `${n.ward} · ${n.message}`,
+        badge: n.severity,
+        meta: n.timeLabel,
+        color: n.isResolved ? 'green' : n.severity === 'Critical' ? 'red' : n.severity === 'Important' ? 'orange' : 'blue',
+        symbol: n.isResolved ? '✓' : '!',
+      })),
+    [filtered]
+  );
 
   const donutData = useMemo(() => {
     const rows = [
@@ -304,8 +309,8 @@ export function NotificationsModule({ user, notifications, onRefresh }: Notifica
               Severity Breakdown
             </h3>
             <div className="flex items-center gap-6">
-              <div className="relative h-32 w-32 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="relative h-32 w-32 shrink-0 min-w-0">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={128}>
                   <PieChart>
                     <Pie data={donutData} dataKey="value" innerRadius={38} outerRadius={56} strokeWidth={0}>
                       {donutData.map((d) => <Cell key={d.name} fill={d.color} />)}
@@ -388,8 +393,8 @@ export function NotificationsModule({ user, notifications, onRefresh }: Notifica
                   <label className="mb-1 block font-semibold">Ward</label>
                   <select value={form.ward} onChange={(e) => setForm({ ...form, ward: e.target.value })} className="w-full rounded-xl border border-slate-200 px-2 py-2 dark:border-slate-700 dark:bg-slate-900">
                     <option>All Wards</option>
-                    {Array.from({ length: 18 }, (_, i) => `Ward ${i + 1}`).map((w) => (
-                      <option key={w}>{w}</option>
+                    {PATNA_WARD_OPTIONS.map((w) => (
+                      <option key={w.value} value={w.value}>{w.label}</option>
                     ))}
                   </select>
                 </div>

@@ -19,6 +19,7 @@ import {
 import { api } from '../../lib/api';
 import { NAGAR_ASSETS } from '../../lib/assets';
 import { downloadCsv } from '../../lib/export';
+import { PATNA_WARD_OPTIONS } from '../../lib/patnaWards';
 import type { ActivityLog, WastePoint, WasteVehicle } from '../../types';
 import { KpiCard } from '../KpiCard';
 import { PatnaMap, type HotspotCircle, type MapMarkerItem } from '../PatnaMap';
@@ -63,49 +64,58 @@ export function WasteModule({ vehicles, points, activityLogs, onRefresh }: Waste
     return rows.length > 0 ? rows : [{ name: 'No Data', value: 1, color: '#CBD5E1' }];
   }, [points]);
 
-  const filteredPoints = points.filter((p) => filter === 'All' || p.status === filter);
+  const filteredPoints = useMemo(
+    () => points.filter((p) => filter === 'All' || p.status === filter),
+    [points, filter]
+  );
 
-  const markers: MapMarkerItem[] = [
-    ...vehicles.map((v) => ({
-      id: v.id,
-      lat: v.lat,
-      lng: v.lng,
-      title: `${v.id} · ${v.type}`,
-      subtitle: `${v.driver} · ${v.ward}`,
-      badge: v.status,
-      meta: `${v.progressPct}% route`,
-      color: 'green' as const,
-      symbol: 'T',
-    })),
-    ...filteredPoints.map((p) => ({
-      id: p.id,
-      lat: p.lat,
-      lng: p.lng,
-      title: p.name,
-      subtitle: `${p.ward} · ${p.tons} Tons`,
-      badge: p.status,
-      color:
-        p.status === 'Collected'
-          ? ('green' as const)
-          : p.status === 'Missed' || p.status === 'Hotspot'
-          ? ('red' as const)
-          : ('orange' as const),
-      symbol: 'W',
-    })),
-  ];
+  const markers: MapMarkerItem[] = useMemo(
+    () => [
+      ...vehicles.map((v) => ({
+        id: v.id,
+        lat: v.lat,
+        lng: v.lng,
+        title: `${v.id} · ${v.type}`,
+        subtitle: `${v.driver} · ${v.ward}`,
+        badge: v.status,
+        meta: `${v.progressPct}% route`,
+        color: 'green' as const,
+        symbol: 'T',
+      })),
+      ...filteredPoints.map((p) => ({
+        id: p.id,
+        lat: p.lat,
+        lng: p.lng,
+        title: p.name,
+        subtitle: `${p.ward} · ${p.tons} Tons`,
+        badge: p.status,
+        color:
+          p.status === 'Collected'
+            ? ('green' as const)
+            : p.status === 'Missed' || p.status === 'Hotspot'
+            ? ('red' as const)
+            : ('orange' as const),
+        symbol: 'W',
+      })),
+    ],
+    [vehicles, filteredPoints]
+  );
 
-  const hotspots: HotspotCircle[] =
-    filter === 'All' || filter === 'Hotspot' || filter === 'Missed'
-      ? filteredPoints
-          .filter((p) => p.status === 'Hotspot' || p.status === 'Missed')
-          .map((p) => ({
-            lat: p.lat,
-            lng: p.lng,
-            radius: 360,
-            color: p.status === 'Hotspot' ? '#DC2626' : '#D97706',
-            label: `${p.name} (${p.status})`,
-          }))
-      : [];
+  const hotspots: HotspotCircle[] = useMemo(
+    () =>
+      filter === 'All' || filter === 'Hotspot' || filter === 'Missed'
+        ? filteredPoints
+            .filter((p) => p.status === 'Hotspot' || p.status === 'Missed')
+            .map((p) => ({
+              lat: p.lat,
+              lng: p.lng,
+              radius: 360,
+              color: p.status === 'Hotspot' ? '#DC2626' : '#D97706',
+              label: `${p.name} (${p.status})`,
+            }))
+        : [],
+    [filter, filteredPoints]
+  );
 
   const handleDispatch = async (id: string, status: WasteVehicle['status']) => {
     setToast(null);
@@ -372,8 +382,8 @@ export function WasteModule({ vehicles, points, activityLogs, onRefresh }: Waste
               Point Status Mix
             </h3>
             <div className="flex items-center gap-4">
-              <div className="relative h-32 w-32 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="relative h-32 w-32 shrink-0 min-w-0">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={128}>
                   <PieChart>
                     <Pie data={statusDonut} dataKey="value" innerRadius={38} outerRadius={56} strokeWidth={0}>
                       {statusDonut.map((d) => <Cell key={d.name} fill={d.color} />)}
@@ -448,8 +458,8 @@ export function WasteModule({ vehicles, points, activityLogs, onRefresh }: Waste
                     onChange={(e) => setNewPoint({ ...newPoint, wardNumber: Number(e.target.value) })}
                     className="w-full rounded-xl border border-slate-200 px-2 py-2 dark:border-slate-700 dark:bg-slate-900"
                   >
-                    {Array.from({ length: 18 }, (_, i) => i + 1).map((w) => (
-                      <option key={w} value={w}>Ward {w}</option>
+                    {PATNA_WARD_OPTIONS.map((w) => (
+                      <option key={w.number} value={w.number}>{w.label}</option>
                     ))}
                   </select>
                 </div>
